@@ -234,6 +234,21 @@ public class ResteasyReactiveViolationExceptionMapper implements ExceptionMapper
 }
 ----
 
+=== Kotlin REST parameters
+
+When the `quarkus-hibernate-validator` extension is present, a non-null Kotlin parameter declared directly on a REST endpoint is implicitly validated as if it had `jakarta.validation.constraints.NotNull`.
+Consequently, a missing request value produces the same `400` constraint violation response as an explicit `@NotNull` constraint, before Kotlin's generated null check runs.
+
+Declare optional request parameters with a nullable Kotlin type such as `String?`.
+You can also use Jakarta REST `@DefaultValue` to supply a non-null value before validation.
+
+This implicit behavior is deliberately limited to REST input parameters.
+Constraints on DTOs, constructors, fields, getters, service methods, and REST return values still require explicit Jakarta Validation annotations.
+
+For inherited endpoint methods, Quarkus adds the implicit constraint only to the highest eligible Kotlin REST declaration.
+It skips hierarchies rooted in an ineligible declaration, such as a Java or non-REST method, and ambiguous parallel hierarchies.
+If validation is required in such a hierarchy, declare the Jakarta constraint on the legal root declaration.
+
 == Service method validation
 
 It might not always be handy to have the validation rules declared at the end point level as it could duplicate some business validation.

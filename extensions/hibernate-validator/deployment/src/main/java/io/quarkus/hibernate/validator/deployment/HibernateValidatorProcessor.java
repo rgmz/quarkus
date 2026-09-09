@@ -176,6 +176,11 @@ class HibernateValidatorProcessor {
 
     private static final DotName REPEATABLE = DotName.createSimple(Repeatable.class.getName());
 
+    private static final DotName KOTLIN_METADATA = DotName.createSimple("kotlin.Metadata");
+    private static final DotName KOTLIN_CONTINUATION = DotName.createSimple("kotlin.coroutines.Continuation");
+    private static final DotName JETBRAINS_NOT_NULL = DotName.createSimple("org.jetbrains.annotations.NotNull");
+    private static final DotName JAKARTA_NOT_NULL = DotName.createSimple("jakarta.validation.constraints.NotNull");
+
     private static final DotName GRAALVM_FEATURE = DotName.createSimple("org.graalvm.nativeimage.hosted.Feature");
 
     private static final Pattern BUILT_IN_CONSTRAINT_REPEATABLE_CONTAINER_PATTERN = Pattern.compile("\\$List$");
@@ -399,6 +404,90 @@ class HibernateValidatorProcessor {
     }
 
     @BuildStep
+    KotlinRestNotNullParametersBuildItem discoverKotlinRestNotNullParameters(
+            BeanArchiveIndexBuildItem beanArchiveIndexBuildItem,
+            CombinedIndexBuildItem combinedIndexBuildItem,
+            List<AdditionalJaxRsResourceMethodAnnotationsBuildItem> additionalJaxRsResourceMethodAnnotations) {
+        IndexView indexView = CompositeIndex.create(beanArchiveIndexBuildItem.getIndex(), combinedIndexBuildItem.getIndex());
+
+        Set<DotName> jaxRsMethodAnnotations = new HashSet<>(ResteasyDotNames.JAXRS_METHOD_ANNOTATIONS);
+        additionalJaxRsResourceMethodAnnotations
+                .forEach(item -> jaxRsMethodAnnotations.addAll(item.getAnnotationClasses()));
+
+        Map<MethodParameterKey, MethodInfo> candidates = new HashMap<>();
+        for (AnnotationInstance annotation : indexView.getAnnotations(JETBRAINS_NOT_NULL)) {
+            if (annotation.target().kind() != AnnotationTarget.Kind.METHOD_PARAMETER) {
+                continue;
+            }
+
+            MethodInfo method = annotation.target().asMethodParameter().method();
+            int position = annotation.target().asMethodParameter().position();
+            if (!method.declaringClass().hasDeclaredAnnotation(KOTLIN_METADATA)
+                    || !hasDeclaredAnnotation(method, jaxRsMethodAnnotations)
+                    || isKotlinContinuationParameter(method, position)
+                    || hasParameterAnnotation(method, position, JAKARTA_NOT_NULL)) {
+                continue;
+            }
+
+            candidates.put(new MethodParameterKey(method, position), method);
+        }
+
+        Set<MethodParameterKey> selected = new HashSet<>();
+        for (Map.Entry<MethodParameterKey, MethodInfo> candidate : candidates.entrySet()) {
+            Set<MethodInfo> roots = findRootDeclarations(indexView, candidate.getValue());
+            MethodParameterKey selectedParameter;
+            if (roots.isEmpty()) {
+                selectedParameter = candidate.getKey();
+            } else if (roots.size() == 1) {
+                selectedParameter = new MethodParameterKey(roots.iterator().next(), candidate.getKey().position());
+            } else {
+                continue;
+            }
+
+            if (candidates.containsKey(selectedParameter)) {
+                selected.add(selectedParameter);
+            }
+        }
+
+        selected.removeIf(parameter -> hasParallelDeclaration(indexView, parameter));
+
+        Map<MethodDeclarationKey, Set<Integer>> positionsByMethod = new HashMap<>();
+        for (MethodParameterKey parameter : selected) {
+            positionsByMethod.computeIfAbsent(parameter.method(), ignored -> new TreeSet<>()).add(parameter.position());
+        }
+
+        List<KotlinRestNotNullParametersBuildItem.Method> methods = new ArrayList<>();
+        for (Map.Entry<MethodDeclarationKey, Set<Integer>> entry : positionsByMethod.entrySet()) {
+            MethodDeclarationKey method = entry.getKey();
+            methods.add(new KotlinRestNotNullParametersBuildItem.Method(method.declaringClass(), method.name(),
+                    method.descriptor(), entry.getValue()));
+        }
+        return new KotlinRestNotNullParametersBuildItem(methods);
+    }
+
+    @BuildStep
+    void transformKotlinRestNotNullParameters(KotlinRestNotNullParametersBuildItem kotlinRestNotNullParameters,
+            BuildProducer<BytecodeTransformerBuildItem> transformers) {
+        Map<DotName, Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>>> methodsByClass = new HashMap<>();
+        for (KotlinRestNotNullParametersBuildItem.Method method : kotlinRestNotNullParameters.methods()) {
+            methodsByClass.computeIfAbsent(method.declaringClass(), ignored -> new HashMap<>())
+                    .put(new KotlinNotNullConstraintTransformer.MethodKey(method.name(), method.descriptor()),
+                            method.parameterPositions());
+        }
+
+        for (Map.Entry<DotName, Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>>> entry : methodsByClass
+                .entrySet()) {
+            Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>> methods = Map.copyOf(entry.getValue());
+            transformers.produce(new BytecodeTransformerBuildItem.Builder()
+                    .setClassToTransform(entry.getKey().toString())
+                    .setCacheable(true)
+                    .setVisitorFunction(
+                            (className, classVisitor) -> new KotlinNotNullConstraintTransformer(classVisitor, methods))
+                    .build());
+        }
+    }
+
+    @BuildStep
     @Record(ExecutionTime.STATIC_INIT)
     void shutdownConfigValidator(HibernateValidatorRecorder hibernateValidatorRecorder,
             ShutdownContextBuildItem shutdownContext) {
@@ -479,6 +568,7 @@ class HibernateValidatorProcessor {
             Optional<AdditionalConstrainedClassesIndexBuildItem> additionalConstrainedClassesIndexBuildItem,
             BuildProducer<UnremovableBeanBuildItem> unremovableBeans,
             List<AdditionalJaxRsResourceMethodAnnotationsBuildItem> additionalJaxRsResourceMethodAnnotations,
+            KotlinRestNotNullParametersBuildItem kotlinRestNotNullParameters,
             Optional<BeanValidationTraversableResolverBuildItem> beanValidationTraversableResolver,
             LocalesBuildTimeConfig localesBuildTimeConfig,
             HibernateValidatorBuildTimeConfig hibernateValidatorBuildTimeConfig) throws Exception {
@@ -592,6 +682,22 @@ class HibernateValidatorProcessor {
                                 enclosingTarget.asMethod());
                     }
                 }
+            }
+        }
+
+        if (!kotlinRestNotNullParameters.methods().isEmpty()) {
+            detectedBuiltinConstraints.add(JAKARTA_NOT_NULL.toString());
+            for (KotlinRestNotNullParametersBuildItem.Method declaration : kotlinRestNotNullParameters.methods()) {
+                ClassInfo declaringClass = indexView.getClassByName(declaration.declaringClass());
+                if (declaringClass == null) {
+                    continue;
+                }
+                MethodInfo method = declaredMethod(declaringClass, declaration.name(), declaration.descriptor());
+                if (method == null) {
+                    continue;
+                }
+                contributeClass(classNamesToBeValidated, indexView, declaringClass);
+                contributeMethodsWithInheritedValidation(methodsWithInheritedValidation, indexView, method);
             }
         }
 
@@ -803,6 +909,161 @@ class HibernateValidatorProcessor {
         }
     }
 
+    private static boolean hasDeclaredAnnotation(MethodInfo method, Set<DotName> annotationNames) {
+        for (DotName annotationName : annotationNames) {
+            if (method.hasDeclaredAnnotation(annotationName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasParameterAnnotation(MethodInfo method, int position, DotName annotationName) {
+        for (AnnotationInstance annotation : method.annotations(annotationName)) {
+            if (annotation.target().kind() == AnnotationTarget.Kind.METHOD_PARAMETER
+                    && annotation.target().asMethodParameter().position() == position) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isKotlinContinuationParameter(MethodInfo method, int position) {
+        return position == method.parametersCount() - 1
+                && KOTLIN_CONTINUATION.equals(getClassName(method.parameterType(position)));
+    }
+
+    private static Set<MethodInfo> findRootDeclarations(IndexView indexView, MethodInfo method) {
+        Set<MethodInfo> roots = new HashSet<>();
+        collectRootDeclarations(indexView, method.declaringClass(), method, new HashSet<>(), roots);
+        return roots;
+    }
+
+    private static void collectRootDeclarations(IndexView indexView, ClassInfo declaringClass, MethodInfo method,
+            Set<DotName> visited, Set<MethodInfo> roots) {
+        for (DotName superTypeName : directSuperTypes(declaringClass)) {
+            if (!visited.add(superTypeName)) {
+                continue;
+            }
+            ClassInfo superType = indexView.getClassByName(superTypeName);
+            if (superType == null) {
+                continue;
+            }
+
+            List<MethodInfo> matchingMethods = declaredMethods(superType, method);
+            if (matchingMethods.isEmpty()) {
+                collectRootDeclarations(indexView, superType, method, visited, roots);
+                continue;
+            }
+
+            for (MethodInfo matchingMethod : matchingMethods) {
+                Set<MethodInfo> ancestorRoots = findRootDeclarations(indexView, matchingMethod);
+                if (ancestorRoots.isEmpty()) {
+                    roots.add(matchingMethod);
+                } else {
+                    roots.addAll(ancestorRoots);
+                }
+            }
+        }
+    }
+
+    private static List<MethodInfo> declaredMethods(ClassInfo declaringClass, MethodInfo method) {
+        List<MethodInfo> methods = new ArrayList<>();
+        for (MethodInfo candidate : declaringClass.methods()) {
+            if ((candidate.flags() & Opcodes.ACC_SYNTHETIC) == 0 && hasSameParameterSignature(candidate, method)) {
+                methods.add(candidate);
+            }
+        }
+        return methods;
+    }
+
+    private static boolean hasSameParameterSignature(MethodInfo first, MethodInfo second) {
+        return first.name().equals(second.name())
+                && parameterDescriptor(first.descriptor()).equals(parameterDescriptor(second.descriptor()));
+    }
+
+    private static boolean hasSameParameterSignature(MethodInfo first, MethodDeclarationKey second) {
+        return first.name().equals(second.name())
+                && parameterDescriptor(first.descriptor()).equals(parameterDescriptor(second.descriptor()));
+    }
+
+    private static String parameterDescriptor(String descriptor) {
+        return descriptor.substring(0, descriptor.indexOf(')') + 1);
+    }
+
+    private static Set<DotName> directSuperTypes(ClassInfo classInfo) {
+        Set<DotName> result = new LinkedHashSet<>(classInfo.interfaceNames());
+        if (classInfo.superName() != null && !DotNames.OBJECT.equals(classInfo.superName())) {
+            result.add(classInfo.superName());
+        }
+        return result;
+    }
+
+    private static boolean hasParallelDeclaration(IndexView indexView, MethodParameterKey selected) {
+        ClassInfo selectedClass = indexView.getClassByName(selected.method().declaringClass());
+        if (selectedClass == null) {
+            return false;
+        }
+        for (ClassInfo candidateClass : indexView.getKnownClasses()) {
+            if (candidateClass.name().equals(selectedClass.name())
+                    || isInHierarchy(indexView, candidateClass, selectedClass.name())
+                    || isInHierarchy(indexView, selectedClass, candidateClass.name())) {
+                continue;
+            }
+            for (MethodInfo candidateMethod : candidateClass.methods()) {
+                if ((candidateMethod.flags() & Opcodes.ACC_SYNTHETIC) == 0
+                        && hasSameParameterSignature(candidateMethod, selected.method())
+                        && candidateMethod.parametersCount() > selected.position()
+                        && hasCommonSubtype(indexView, selectedClass.name(), candidateClass.name())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasCommonSubtype(IndexView indexView, DotName first, DotName second) {
+        for (ClassInfo knownClass : indexView.getKnownClasses()) {
+            if (isInHierarchy(indexView, knownClass, first) && isInHierarchy(indexView, knownClass, second)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInHierarchy(IndexView indexView, ClassInfo classInfo, DotName ancestor) {
+        return isInHierarchy(indexView, classInfo, ancestor, new HashSet<>());
+    }
+
+    private static boolean isInHierarchy(IndexView indexView, ClassInfo classInfo, DotName ancestor,
+            Set<DotName> visited) {
+        if (classInfo.name().equals(ancestor)) {
+            return true;
+        }
+        if (!visited.add(classInfo.name())) {
+            return false;
+        }
+        for (DotName superTypeName : directSuperTypes(classInfo)) {
+            if (superTypeName.equals(ancestor)) {
+                return true;
+            }
+            ClassInfo superType = indexView.getClassByName(superTypeName);
+            if (superType != null && isInHierarchy(indexView, superType, ancestor, visited)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static MethodInfo declaredMethod(ClassInfo declaringClass, String name, String descriptor) {
+        for (MethodInfo method : declaringClass.methods()) {
+            if (method.name().equals(name) && method.descriptor().equals(descriptor)) {
+                return method;
+            }
+        }
+        return null;
+    }
+
     private static void contributeClass(Set<DotName> classNamesCollector, IndexView indexView, ClassInfo classInfo) {
         if (!isRuntimeClass(indexView, classInfo)) {
             return;
@@ -949,6 +1210,20 @@ class HibernateValidatorProcessor {
 
     private static boolean hasXmlConfiguration() {
         return Thread.currentThread().getContextClassLoader().getResource(META_INF_VALIDATION_XML) != null;
+    }
+
+    private record MethodDeclarationKey(DotName declaringClass, String name, String descriptor) {
+
+        private MethodDeclarationKey(MethodInfo method) {
+            this(method.declaringClass().name(), method.name(), method.descriptor());
+        }
+    }
+
+    private record MethodParameterKey(MethodDeclarationKey method, int position) {
+
+        private MethodParameterKey(MethodInfo method, int position) {
+            this(new MethodDeclarationKey(method), position);
+        }
     }
 
     private static final class AdditionalConstrainedClassesIndexBuildItem extends SimpleBuildItem {

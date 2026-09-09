@@ -1,12 +1,15 @@
 package io.quarkus.it.kotser
 
 import io.quarkus.test.junit.QuarkusTest
+import io.restassured.RestAssured.given
 import io.restassured.http.ContentType.JSON
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.ws.rs.core.MediaType
 import java.util.Properties
+import java.util.function.Consumer
+import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.CoreMatchers
 import org.hamcrest.CoreMatchers.`is`
 import org.junit.jupiter.api.Test
@@ -172,4 +175,134 @@ open class ResourceTest {
                 body(CoreMatchers.containsString("a"), CoreMatchers.containsString("b"))
             }
     }
+
+    @Test
+    fun testMissingRequiredKotlinParameterIsAValidationError() {
+        val invocationsBefore = requiredInvocations()
+
+        assertNotNullViolation("/kotlin-nullability/required", "required")
+
+        assertThat(requiredInvocations()).isEqualTo(invocationsBefore)
+    }
+
+    @Test
+    fun testPresentRequiredKotlinParameter() {
+        Given {
+            accept(JSON)
+            queryParam("name", "Quarkus")
+        } When
+            {
+                get("/kotlin-nullability/required")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("Quarkus"))
+            }
+    }
+
+    @Test
+    fun testNullableKotlinParameter() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/nullable")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("missing"))
+            }
+    }
+
+    @Test
+    fun testDefaultValueSatisfiesNonNullKotlinParameter() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/defaulted")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("default"))
+            }
+    }
+
+    @Test
+    fun testExplicitNotNullIsNotDuplicated() {
+        assertNotNullViolation("/kotlin-nullability/explicit", "explicit")
+    }
+
+    @Test
+    fun testSuspendParameterDoesNotSelectContinuation() {
+        assertNotNullViolation("/kotlin-nullability/suspend", "suspended")
+    }
+
+    @Test
+    fun testKotlinInterfaceEndpointParameter() {
+        assertNotNullViolation("/kotlin-nullability/interface", "inherited")
+    }
+
+    @Test
+    fun testKotlinOverrideRootedInJavaIsSkipped() {
+        Given {
+            accept(JSON)
+            queryParam("name", "Quarkus")
+        } When
+            {
+                get("/kotlin-nullability/java-root")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("Quarkus"))
+            }
+    }
+
+    @Test
+    fun testJavaJetBrainsNotNullIsNotAConstraint() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/java-jetbrains")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("missing"))
+            }
+    }
+
+    @Test
+    fun testNonRestKotlinServiceMethodIsNotConstrained() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/service-metadata")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("constrained", `is`(false))
+            }
+    }
+
+    private fun assertNotNullViolation(path: String, method: String) {
+        val response = given().accept(JSON).get(path)
+
+        response.then().statusCode(400).contentType(JSON).header("validation-exception", "true")
+        val violations = response.jsonPath().getList("violations", Map::class.java)
+        assertThat(violations)
+            .singleElement()
+            .satisfies(
+                Consumer<Map<*, *>> { violation ->
+                    assertThat(violation["field"] as String).endsWith("$method.name")
+                    assertThat(violation["message"]).isEqualTo("must not be null")
+                }
+            )
+    }
+
+    private fun requiredInvocations(): Int =
+        given()
+            .accept(JSON)
+            .get("/kotlin-nullability/required-invocations")
+            .jsonPath()
+            .getInt("count")
 }
