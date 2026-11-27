@@ -259,6 +259,22 @@ open class ResourceTest {
     }
 
     @Test
+    fun testKotlinOverrideRootedInGenericDeclarationIsSkipped() {
+        Given {
+            accept(JSON)
+            queryParam("name", "Quarkus")
+        } When
+            {
+                get("/kotlin-nullability/generic-root")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("Quarkus"))
+            }
+    }
+
+    @Test
     fun testJavaJetBrainsNotNullIsNotAConstraint() {
         Given { accept(JSON) } When
             {

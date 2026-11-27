@@ -970,16 +970,47 @@ class HibernateValidatorProcessor {
     private static List<MethodInfo> declaredMethods(ClassInfo declaringClass, MethodInfo method) {
         List<MethodInfo> methods = new ArrayList<>();
         for (MethodInfo candidate : declaringClass.methods()) {
-            if ((candidate.flags() & Opcodes.ACC_SYNTHETIC) == 0 && hasSameParameterSignature(candidate, method)) {
+            if ((candidate.flags() & Opcodes.ACC_SYNTHETIC) == 0 && isPotentiallyOverriddenBy(candidate, method)) {
                 methods.add(candidate);
             }
         }
         return methods;
     }
 
-    private static boolean hasSameParameterSignature(MethodInfo first, MethodInfo second) {
-        return first.name().equals(second.name())
-                && parameterDescriptor(first.descriptor()).equals(parameterDescriptor(second.descriptor()));
+    /**
+     * Determines whether {@code method} may override {@code superMethod}, which is declared by one of its supertypes.
+     * <p>
+     * A parameter declared with a type variable has a different erasure than the parameter of the method overriding
+     * it in a subtype binding that type variable, so comparing descriptors is not enough. We do not resolve the type
+     * arguments: any reference type is considered a match for a type variable. This may report methods that are
+     * actually overloads, which is fine as the result is only used to refrain from adding a constraint.
+     */
+    private static boolean isPotentiallyOverriddenBy(MethodInfo superMethod, MethodInfo method) {
+        if (!superMethod.name().equals(method.name()) || superMethod.parametersCount() != method.parametersCount()) {
+            return false;
+        }
+        for (int i = 0; i < method.parametersCount(); i++) {
+            Type superParameterType = superMethod.parameterType(i);
+            Type parameterType = method.parameterType(i);
+            while (superParameterType.kind() == Type.Kind.ARRAY && parameterType.kind() == Type.Kind.ARRAY) {
+                superParameterType = superParameterType.asArrayType().constituent();
+                parameterType = parameterType.asArrayType().constituent();
+            }
+            // the name of a type is the name of its erasure
+            if (superParameterType.name().equals(parameterType.name())) {
+                continue;
+            }
+            if (!isTypeVariable(superParameterType) || parameterType.kind() == Type.Kind.PRIMITIVE) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isTypeVariable(Type type) {
+        return type.kind() == Type.Kind.TYPE_VARIABLE
+                || type.kind() == Type.Kind.UNRESOLVED_TYPE_VARIABLE
+                || type.kind() == Type.Kind.TYPE_VARIABLE_REFERENCE;
     }
 
     private static boolean hasSameParameterSignature(MethodInfo first, MethodDeclarationKey second) {
