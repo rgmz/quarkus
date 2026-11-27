@@ -275,6 +275,22 @@ open class ResourceTest {
     }
 
     @Test
+    fun testKotlinOverrideRootedInUnindexedDeclarationIsSkipped() {
+        Given {
+            accept(JSON)
+            queryParam("name", "Quarkus")
+        } When
+            {
+                get("/kotlin-nullability/unindexed-root")
+            } Then
+            {
+                statusCode(200)
+                contentType(JSON)
+                body("value", `is`("Quarkus"))
+            }
+    }
+
+    @Test
     fun testJavaJetBrainsNotNullIsNotAConstraint() {
         Given { accept(JSON) } When
             {

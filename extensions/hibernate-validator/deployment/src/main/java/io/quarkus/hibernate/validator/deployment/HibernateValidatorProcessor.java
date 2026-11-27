@@ -409,6 +409,10 @@ class HibernateValidatorProcessor {
             CombinedIndexBuildItem combinedIndexBuildItem,
             List<AdditionalJaxRsResourceMethodAnnotationsBuildItem> additionalJaxRsResourceMethodAnnotations) {
         IndexView indexView = CompositeIndex.create(beanArchiveIndexBuildItem.getIndex(), combinedIndexBuildItem.getIndex());
+        // the supertypes of a class are not necessarily part of the index (e.g. JDK types or non-indexed dependencies)
+        // so we need the computing index to be able to walk the whole hierarchy of a method
+        IndexView hierarchyIndexView = CompositeIndex.create(beanArchiveIndexBuildItem.getIndex(),
+                combinedIndexBuildItem.getComputingIndex());
 
         Set<DotName> jaxRsMethodAnnotations = new HashSet<>(ResteasyDotNames.JAXRS_METHOD_ANNOTATIONS);
         additionalJaxRsResourceMethodAnnotations
@@ -433,8 +437,21 @@ class HibernateValidatorProcessor {
         }
 
         Set<MethodParameterKey> selected = new HashSet<>();
+        Set<MethodParameterKey> unresolved = new HashSet<>();
         for (Map.Entry<MethodParameterKey, MethodInfo> candidate : candidates.entrySet()) {
-            Set<MethodInfo> roots = findRootDeclarations(indexView, candidate.getValue());
+            Set<MethodInfo> roots = new HashSet<>();
+            if (!collectRootDeclarations(hierarchyIndexView, candidate.getValue(), roots)) {
+                // we cannot tell if the method overrides a declaration of a supertype we know nothing about,
+                // in which case adding a constraint would be illegal: ignore the method and the roots we found for it
+                LOG.debugf("Not adding an implicit @NotNull constraint to parameter %d of %s#%s"
+                        + " as the hierarchy of the declaring class could not be resolved",
+                        candidate.getKey().position(), candidate.getValue().declaringClass().name(),
+                        candidate.getValue().name());
+                for (MethodInfo root : roots) {
+                    unresolved.add(new MethodParameterKey(root, candidate.getKey().position()));
+                }
+                continue;
+            }
             MethodParameterKey selectedParameter;
             if (roots.isEmpty()) {
                 selectedParameter = candidate.getKey();
@@ -449,6 +466,7 @@ class HibernateValidatorProcessor {
             }
         }
 
+        selected.removeAll(unresolved);
         selected.removeIf(parameter -> hasParallelDeclaration(indexView, parameter));
 
         Map<MethodDeclarationKey, Set<Integer>> positionsByMethod = new HashMap<>();
@@ -933,31 +951,38 @@ class HibernateValidatorProcessor {
                 && KOTLIN_CONTINUATION.equals(getClassName(method.parameterType(position)));
     }
 
-    private static Set<MethodInfo> findRootDeclarations(IndexView indexView, MethodInfo method) {
-        Set<MethodInfo> roots = new HashSet<>();
-        collectRootDeclarations(indexView, method.declaringClass(), method, new HashSet<>(), roots);
-        return roots;
+    /**
+     * Collects the root declarations of the given method, i.e. the methods it overrides that do not override
+     * another method themselves.
+     *
+     * @return {@code false} if a supertype could not be resolved, in which case the collected roots may be incomplete
+     */
+    private static boolean collectRootDeclarations(IndexView indexView, MethodInfo method, Set<MethodInfo> roots) {
+        return collectRootDeclarations(indexView, method.declaringClass(), method, new HashSet<>(), roots);
     }
 
-    private static void collectRootDeclarations(IndexView indexView, ClassInfo declaringClass, MethodInfo method,
+    private static boolean collectRootDeclarations(IndexView indexView, ClassInfo declaringClass, MethodInfo method,
             Set<DotName> visited, Set<MethodInfo> roots) {
+        boolean resolved = true;
         for (DotName superTypeName : directSuperTypes(declaringClass)) {
             if (!visited.add(superTypeName)) {
                 continue;
             }
             ClassInfo superType = indexView.getClassByName(superTypeName);
             if (superType == null) {
+                resolved = false;
                 continue;
             }
 
             List<MethodInfo> matchingMethods = declaredMethods(superType, method);
             if (matchingMethods.isEmpty()) {
-                collectRootDeclarations(indexView, superType, method, visited, roots);
+                resolved &= collectRootDeclarations(indexView, superType, method, visited, roots);
                 continue;
             }
 
             for (MethodInfo matchingMethod : matchingMethods) {
-                Set<MethodInfo> ancestorRoots = findRootDeclarations(indexView, matchingMethod);
+                Set<MethodInfo> ancestorRoots = new HashSet<>();
+                resolved &= collectRootDeclarations(indexView, matchingMethod, ancestorRoots);
                 if (ancestorRoots.isEmpty()) {
                     roots.add(matchingMethod);
                 } else {
@@ -965,6 +990,7 @@ class HibernateValidatorProcessor {
                 }
             }
         }
+        return resolved;
     }
 
     private static List<MethodInfo> declaredMethods(ClassInfo declaringClass, MethodInfo method) {
