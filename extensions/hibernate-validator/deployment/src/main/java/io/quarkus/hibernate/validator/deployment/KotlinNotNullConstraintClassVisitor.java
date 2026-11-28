@@ -10,8 +10,12 @@ import org.objectweb.asm.MethodVisitor;
 import io.quarkus.deployment.util.AsmUtil;
 
 /**
- * Adds a {@code jakarta.validation.constraints.NotNull} annotation to the given parameters, which are expected not to
- * have one already.
+ * Adds a {@code jakarta.validation.constraints.NotNull} annotation to the given parameters by emitting an additional
+ * parameter annotation to the delegate visitor at the end of each selected method, so that it ends up in the written
+ * class.
+ * <p>
+ * This visitor does not check whether a parameter is already annotated. To avoid a duplicate annotation, the caller
+ * must only pass parameters that do not have it, as {@link KotlinRestNotNullParameterDiscovery} does.
  */
 final class KotlinNotNullConstraintClassVisitor extends ClassVisitor {
 
