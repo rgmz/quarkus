@@ -12,8 +12,8 @@ import org.jboss.resteasy.reactive.RestQuery
  * they be computed by the bean archive index (contrary to the types of a non-indexed dependency),
  * which is the only reason why such an unusual supertype is used for a REST resource here.
  */
-@Path("/kotlin-nullability/jdk-root")
-class KotlinJdkRootNullabilityResource : Function<String, Map<String, String>> {
+@Path("/kotlin-nullability/jdk-interface")
+class KotlinJdkInterfaceNullabilityResource : Function<String, Map<String, String>> {
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)

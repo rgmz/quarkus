@@ -123,7 +123,7 @@ open class KotlinNullabilityTest {
             queryParam("name", "Quarkus")
         } When
             {
-                get("/kotlin-nullability/java-root")
+                get("/kotlin-nullability/java-interface")
             } Then
             {
                 statusCode(200)
@@ -137,7 +137,7 @@ open class KotlinNullabilityTest {
     fun testMissingNonNullParameterOfOverrideOfJavaMethodIsNotAValidationError() {
         Given { accept(JSON) } When
             {
-                get("/kotlin-nullability/java-root")
+                get("/kotlin-nullability/java-interface")
             } Then
             {
                 statusCode(500)
@@ -152,7 +152,7 @@ open class KotlinNullabilityTest {
             queryParam("name", "Quarkus")
         } When
             {
-                get("/kotlin-nullability/generic-root")
+                get("/kotlin-nullability/generic-interface")
             } Then
             {
                 statusCode(200)
@@ -166,7 +166,7 @@ open class KotlinNullabilityTest {
     fun testMissingNonNullParameterOfOverrideOfGenericMethodIsNotAValidationError() {
         Given { accept(JSON) } When
             {
-                get("/kotlin-nullability/generic-root")
+                get("/kotlin-nullability/generic-interface")
             } Then
             {
                 statusCode(500)
@@ -181,7 +181,7 @@ open class KotlinNullabilityTest {
             queryParam("name", "Quarkus")
         } When
             {
-                get("/kotlin-nullability/jdk-root")
+                get("/kotlin-nullability/jdk-interface")
             } Then
             {
                 statusCode(200)
@@ -195,7 +195,7 @@ open class KotlinNullabilityTest {
     fun testMissingNonNullParameterOfOverrideOfJdkMethodIsNotAValidationError() {
         Given { accept(JSON) } When
             {
-                get("/kotlin-nullability/jdk-root")
+                get("/kotlin-nullability/jdk-interface")
             } Then
             {
                 statusCode(500)

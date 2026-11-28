@@ -55,24 +55,24 @@ class KotlinRestNotNullParameterDiscoveryTest {
 
     @Test
     void selectsOnlyTheRootDeclarationOfOverriddenMethod() throws IOException {
-        assertThat(discover(KotlinRestRoot.class, KotlinRestRootedResource.class, KotlinRestRootedSubResource.class))
-                .containsExactly(entry("KotlinRestRoot#inherited", Set.of(0)));
+        assertThat(discover(KotlinRestInterface.class, KotlinRestInterfaceResource.class, KotlinRestInterfaceSubResource.class))
+                .containsExactly(entry("KotlinRestInterface#inherited", Set.of(0)));
     }
 
     @Test
     void ignoresOverrideOfJavaMethod() throws IOException {
-        assertThat(discover(JavaRoot.class, JavaRootedResource.class)).isEmpty();
+        assertThat(discover(JavaInterface.class, JavaInterfaceResource.class)).isEmpty();
     }
 
     @Test
     void ignoresOverrideOfGenericMethod() throws IOException {
-        assertThat(discover(GenericRoot.class, GenericRootedResource.class)).isEmpty();
+        assertThat(discover(GenericInterface.class, GenericInterfaceResource.class)).isEmpty();
     }
 
     @Test
     void ignoresOverrideOfMethodDeclaredByTypeResolvedOutsideOfTheIndex() throws IOException {
-        Index index = Index.of(JdkRootedResource.class);
-        Index hierarchyIndex = Index.of(JdkRootedResource.class, Function.class);
+        Index index = Index.of(JdkInterfaceResource.class);
+        Index hierarchyIndex = Index.of(JdkInterfaceResource.class, Function.class);
 
         assertThat(discover(index, hierarchyIndex)).isEmpty();
     }
@@ -80,20 +80,21 @@ class KotlinRestNotNullParameterDiscoveryTest {
     @Test
     void ignoresMethodWhenSupertypeCannotBeResolved() throws IOException {
         // java.util.function.Function is unknown: we cannot tell whether apply() is an override
-        assertThat(discover(JdkRootedResource.class)).isEmpty();
+        assertThat(discover(JdkInterfaceResource.class)).isEmpty();
     }
 
     @Test
     void ignoresMethodsDeclaredInParallelTypesHavingCommonSubtype() throws IOException {
-        assertThat(discover(FirstParallelRoot.class, SecondParallelRoot.class, ParallelRootedResource.class)).isEmpty();
+        assertThat(discover(FirstParallelInterface.class, SecondParallelInterface.class, ParallelInterfacesResource.class))
+                .isEmpty();
     }
 
     @Test
     void selectsMethodsDeclaredInUnrelatedTypesWithoutCommonSubtype() throws IOException {
-        assertThat(discover(FirstParallelRoot.class, SecondParallelRoot.class))
+        assertThat(discover(FirstParallelInterface.class, SecondParallelInterface.class))
                 .containsExactly(
-                        entry("FirstParallelRoot#parallel", Set.of(0)),
-                        entry("SecondParallelRoot#parallel", Set.of(0)));
+                        entry("FirstParallelInterface#parallel", Set.of(0)),
+                        entry("SecondParallelInterface#parallel", Set.of(0)));
     }
 
     private static Map<String, Set<Integer>> discover(Class<?>... classes) throws IOException {
@@ -143,14 +144,14 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    interface KotlinRestRoot {
+    interface KotlinRestInterface {
 
         @GET
         String inherited(@NotNull String name);
     }
 
     @Metadata
-    static class KotlinRestRootedResource implements KotlinRestRoot {
+    static class KotlinRestInterfaceResource implements KotlinRestInterface {
 
         @Override
         public String inherited(@NotNull String name) {
@@ -159,7 +160,7 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    static class KotlinRestRootedSubResource extends KotlinRestRootedResource {
+    static class KotlinRestInterfaceSubResource extends KotlinRestInterfaceResource {
 
         @GET
         @Override
@@ -168,29 +169,29 @@ class KotlinRestNotNullParameterDiscoveryTest {
         }
     }
 
-    interface JavaRoot {
+    interface JavaInterface {
 
-        String javaRoot(String name);
+        String inheritedFromJava(String name);
     }
 
     @Metadata
-    static class JavaRootedResource implements JavaRoot {
+    static class JavaInterfaceResource implements JavaInterface {
 
         @GET
         @Override
-        public String javaRoot(@NotNull String name) {
+        public String inheritedFromJava(@NotNull String name) {
             return name;
         }
     }
 
     @Metadata
-    interface GenericRoot<T> {
+    interface GenericInterface<T> {
 
         String generic(T value);
     }
 
     @Metadata
-    static class GenericRootedResource implements GenericRoot<String> {
+    static class GenericInterfaceResource implements GenericInterface<String> {
 
         @GET
         @Override
@@ -200,7 +201,7 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    static class JdkRootedResource implements Function<String, String> {
+    static class JdkInterfaceResource implements Function<String, String> {
 
         @GET
         @Override
@@ -210,21 +211,21 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    interface FirstParallelRoot {
+    interface FirstParallelInterface {
 
         @GET
         String parallel(@NotNull String name);
     }
 
     @Metadata
-    interface SecondParallelRoot {
+    interface SecondParallelInterface {
 
         @GET
         String parallel(@NotNull String name);
     }
 
     @Metadata
-    static class ParallelRootedResource implements FirstParallelRoot, SecondParallelRoot {
+    static class ParallelInterfacesResource implements FirstParallelInterface, SecondParallelInterface {
 
         @GET
         @Override

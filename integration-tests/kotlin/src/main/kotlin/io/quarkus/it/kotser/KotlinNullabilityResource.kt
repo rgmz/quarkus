@@ -11,7 +11,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import org.jboss.resteasy.reactive.RestQuery
 
-interface KotlinRestNullabilityRoot {
+interface KotlinRestNullabilityInterface {
 
     @GET
     @Path("interface")
@@ -20,7 +20,7 @@ interface KotlinRestNullabilityRoot {
 }
 
 @Path("/kotlin-nullability")
-class KotlinNullabilityResource : KotlinRestNullabilityRoot, JavaNullabilityRoot {
+class KotlinNullabilityResource : KotlinRestNullabilityInterface, JavaNullabilityInterface {
 
     @Inject lateinit var validator: Validator
 
@@ -54,9 +54,10 @@ class KotlinNullabilityResource : KotlinRestNullabilityRoot, JavaNullabilityRoot
     override fun inherited(name: String): Map<String, String> = mapOf("value" to name)
 
     @GET
-    @Path("java-root")
+    @Path("java-interface")
     @Produces(MediaType.APPLICATION_JSON)
-    override fun javaRoot(@RestQuery name: String): Map<String, String> = mapOf("value" to name)
+    override fun inheritedFromJava(@RestQuery name: String): Map<String, String> =
+        mapOf("value" to name)
 
     @GET
     @Path("service-metadata")
