@@ -17,7 +17,7 @@ import io.quarkus.deployment.util.AsmUtil;
  * This visitor does not check whether a parameter is already annotated. To avoid a duplicate annotation, the caller
  * must only pass parameters that do not have it, as {@link KotlinRestNotNullParameterDiscovery} does.
  */
-final class KotlinNotNullConstraintClassVisitor extends ClassVisitor {
+final class NotNullParameterConstraintClassVisitor extends ClassVisitor {
 
     static final String JAKARTA_NOT_NULL_DESCRIPTOR = "Ljakarta/validation/constraints/NotNull;";
 
@@ -26,7 +26,7 @@ final class KotlinNotNullConstraintClassVisitor extends ClassVisitor {
     /**
      * @param parameterPositionsByMethod the positions of the parameters to annotate, by {@link #methodKey(String, String)}
      */
-    KotlinNotNullConstraintClassVisitor(ClassVisitor classVisitor, Map<String, Set<Integer>> parameterPositionsByMethod) {
+    NotNullParameterConstraintClassVisitor(ClassVisitor classVisitor, Map<String, Set<Integer>> parameterPositionsByMethod) {
         super(AsmUtil.ASM_API_VERSION, classVisitor);
         this.parameterPositionsByMethod = parameterPositionsByMethod;
     }
