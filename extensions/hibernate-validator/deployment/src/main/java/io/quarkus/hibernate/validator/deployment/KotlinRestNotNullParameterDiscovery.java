@@ -54,7 +54,7 @@ final class KotlinRestNotNullParameterDiscovery {
         this.restMethodAnnotations = restMethodAnnotations;
     }
 
-    List<KotlinRestNotNullParametersBuildItem.Method> discover() {
+    List<KotlinRestNotNullParametersBuildItem.NotNullParameters> discover() {
         Map<MethodKey, Candidate> candidates = findCandidates();
 
         Map<MethodKey, Set<Integer>> selected = new LinkedHashMap<>();
@@ -91,7 +91,7 @@ final class KotlinRestNotNullParameterDiscovery {
             selected.computeIfAbsent(declaration, ignored -> new TreeSet<>()).addAll(positions);
         }
 
-        List<KotlinRestNotNullParametersBuildItem.Method> methods = new ArrayList<>();
+        List<KotlinRestNotNullParametersBuildItem.NotNullParameters> methods = new ArrayList<>();
         for (Map.Entry<MethodKey, Set<Integer>> entry : selected.entrySet()) {
             MethodInfo method = candidates.get(entry.getKey()).method();
             Set<Integer> positions = entry.getValue();
@@ -99,7 +99,7 @@ final class KotlinRestNotNullParameterDiscovery {
             if (positions.isEmpty() || hasParallelDeclaration(method)) {
                 continue;
             }
-            methods.add(new KotlinRestNotNullParametersBuildItem.Method(method, positions));
+            methods.add(new KotlinRestNotNullParametersBuildItem.NotNullParameters(method, positions));
         }
         return methods;
     }

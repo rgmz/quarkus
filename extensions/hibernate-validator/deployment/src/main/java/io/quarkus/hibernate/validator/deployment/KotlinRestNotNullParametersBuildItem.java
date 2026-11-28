@@ -9,20 +9,20 @@ import io.quarkus.builder.item.SimpleBuildItem;
 
 final class KotlinRestNotNullParametersBuildItem extends SimpleBuildItem {
 
-    private final List<Method> methods;
+    private final List<NotNullParameters> methods;
 
-    KotlinRestNotNullParametersBuildItem(List<Method> methods) {
+    KotlinRestNotNullParametersBuildItem(List<NotNullParameters> methods) {
         this.methods = List.copyOf(methods);
     }
 
-    List<Method> methods() {
+    List<NotNullParameters> methods() {
         return methods;
     }
 
-    record Method(MethodInfo method, Set<Integer> parameterPositions) {
+    record NotNullParameters(MethodInfo method, Set<Integer> positions) {
 
-        Method {
-            parameterPositions = Set.copyOf(parameterPositions);
+        NotNullParameters {
+            positions = Set.copyOf(positions);
         }
     }
 }

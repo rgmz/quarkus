@@ -103,10 +103,10 @@ class KotlinRestNotNullParameterDiscoveryTest {
 
     private static Map<String, Set<Integer>> discover(IndexView index, IndexView hierarchyIndex) {
         Map<String, Set<Integer>> result = new TreeMap<>();
-        for (KotlinRestNotNullParametersBuildItem.Method method : new KotlinRestNotNullParameterDiscovery(index,
+        for (KotlinRestNotNullParametersBuildItem.NotNullParameters method : new KotlinRestNotNullParameterDiscovery(index,
                 hierarchyIndex, Set.of(DotName.createSimple(GET.class))).discover()) {
             result.put(method.method().declaringClass().name().local() + "#" + method.method().name(),
-                    method.parameterPositions());
+                    method.positions());
         }
         return result;
     }
