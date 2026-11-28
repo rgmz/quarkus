@@ -55,8 +55,8 @@ class KotlinRestNotNullParameterDiscoveryTest {
 
     @Test
     void selectsOnlyTheRootDeclarationOfOverriddenMethod() throws IOException {
-        assertThat(discover(KotlinEndpoint.class, KotlinEndpointImpl.class, KotlinEndpointSubImpl.class))
-                .containsExactly(entry("KotlinEndpoint#inherited", Set.of(0)));
+        assertThat(discover(KotlinRestRoot.class, KotlinRestRootedResource.class, KotlinRestRootedSubResource.class))
+                .containsExactly(entry("KotlinRestRoot#inherited", Set.of(0)));
     }
 
     @Test
@@ -85,15 +85,15 @@ class KotlinRestNotNullParameterDiscoveryTest {
 
     @Test
     void ignoresMethodsDeclaredInParallelTypesHavingCommonSubtype() throws IOException {
-        assertThat(discover(FirstParallel.class, SecondParallel.class, ParallelResource.class)).isEmpty();
+        assertThat(discover(FirstParallelRoot.class, SecondParallelRoot.class, ParallelRootedResource.class)).isEmpty();
     }
 
     @Test
     void selectsMethodsDeclaredInUnrelatedTypesWithoutCommonSubtype() throws IOException {
-        assertThat(discover(FirstParallel.class, SecondParallel.class))
+        assertThat(discover(FirstParallelRoot.class, SecondParallelRoot.class))
                 .containsExactly(
-                        entry("FirstParallel#parallel", Set.of(0)),
-                        entry("SecondParallel#parallel", Set.of(0)));
+                        entry("FirstParallelRoot#parallel", Set.of(0)),
+                        entry("SecondParallelRoot#parallel", Set.of(0)));
     }
 
     private static Map<String, Set<Integer>> discover(Class<?>... classes) throws IOException {
@@ -143,14 +143,14 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    interface KotlinEndpoint {
+    interface KotlinRestRoot {
 
         @GET
         String inherited(@NotNull String name);
     }
 
     @Metadata
-    static class KotlinEndpointImpl implements KotlinEndpoint {
+    static class KotlinRestRootedResource implements KotlinRestRoot {
 
         @Override
         public String inherited(@NotNull String name) {
@@ -159,7 +159,7 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    static class KotlinEndpointSubImpl extends KotlinEndpointImpl {
+    static class KotlinRestRootedSubResource extends KotlinRestRootedResource {
 
         @GET
         @Override
@@ -210,21 +210,21 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Metadata
-    interface FirstParallel {
+    interface FirstParallelRoot {
 
         @GET
         String parallel(@NotNull String name);
     }
 
     @Metadata
-    interface SecondParallel {
+    interface SecondParallelRoot {
 
         @GET
         String parallel(@NotNull String name);
     }
 
     @Metadata
-    static class ParallelResource implements FirstParallel, SecondParallel {
+    static class ParallelRootedResource implements FirstParallelRoot, SecondParallelRoot {
 
         @GET
         @Override

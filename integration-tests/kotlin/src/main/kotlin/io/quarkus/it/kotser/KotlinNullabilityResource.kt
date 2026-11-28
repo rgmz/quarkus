@@ -11,7 +11,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import org.jboss.resteasy.reactive.RestQuery
 
-interface KotlinNullabilityEndpoint {
+interface KotlinRestNullabilityRoot {
 
     @GET
     @Path("interface")
@@ -20,7 +20,7 @@ interface KotlinNullabilityEndpoint {
 }
 
 @Path("/kotlin-nullability")
-class KotlinNullabilityResource : KotlinNullabilityEndpoint, JavaNullabilityRoot {
+class KotlinNullabilityResource : KotlinRestNullabilityRoot, JavaNullabilityRoot {
 
     @Inject lateinit var validator: Validator
 
