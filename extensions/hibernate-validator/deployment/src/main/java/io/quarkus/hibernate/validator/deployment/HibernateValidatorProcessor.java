@@ -398,6 +398,9 @@ class HibernateValidatorProcessor {
         runTimeConfigBuilder.produce(new RunTimeConfigBuilderBuildItem(builderClassName));
     }
 
+    /**
+     * Finds the non-null parameters of Kotlin REST methods that get an implicit {@code @NotNull} constraint.
+     */
     @BuildStep
     KotlinRestNotNullParametersBuildItem discoverKotlinRestNotNullParameters(
             BeanArchiveIndexBuildItem beanArchiveIndexBuildItem,
@@ -409,6 +412,7 @@ class HibernateValidatorProcessor {
         IndexView hierarchyIndexView = CompositeIndex.create(beanArchiveIndexBuildItem.getIndex(),
                 combinedIndexBuildItem.getComputingIndex());
 
+        // other extensions may contribute their own REST method annotations
         Set<DotName> jaxRsMethodAnnotations = new HashSet<>(ResteasyDotNames.JAXRS_METHOD_ANNOTATIONS);
         additionalJaxRsResourceMethodAnnotations
                 .forEach(item -> jaxRsMethodAnnotations.addAll(item.getAnnotationClasses()));
@@ -417,9 +421,14 @@ class HibernateValidatorProcessor {
                 new KotlinRestNotNullParameterDiscovery(indexView, hierarchyIndexView, jaxRsMethodAnnotations).discover());
     }
 
+    /**
+     * Writes the implicit {@code @NotNull} constraints to the bytecode of the classes declaring the discovered
+     * methods, as Hibernate Validator reads the constraints from the loaded classes.
+     */
     @BuildStep
     void transformKotlinRestNotNullParameters(KotlinRestNotNullParametersBuildItem kotlinRestNotNullParameters,
             BuildProducer<BytecodeTransformerBuildItem> transformers) {
+        // a class is transformed once, whatever the number of its methods to annotate
         Map<DotName, Map<String, Set<Integer>>> methodsByClass = new HashMap<>();
         for (KotlinRestNotNullParametersBuildItem.NotNullParameters parameters : kotlinRestNotNullParameters.parameters()) {
             MethodInfo method = parameters.method();
@@ -637,6 +646,8 @@ class HibernateValidatorProcessor {
             }
         }
 
+        // the implicit @NotNull constraints of Kotlin REST methods are written to the bytecode, which the index
+        // does not see, so the constraint and the constrained methods have to be registered explicitly
         if (!kotlinRestNotNullParameters.parameters().isEmpty()) {
             detectedBuiltinConstraints.add(KotlinRestNotNullParameterDiscovery.JAKARTA_NOT_NULL.toString());
             for (KotlinRestNotNullParametersBuildItem.NotNullParameters parameters : kotlinRestNotNullParameters.parameters()) {

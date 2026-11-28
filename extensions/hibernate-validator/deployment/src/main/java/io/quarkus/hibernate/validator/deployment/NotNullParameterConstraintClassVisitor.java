@@ -31,6 +31,9 @@ final class NotNullParameterConstraintClassVisitor extends ClassVisitor {
         this.parameterPositionsByMethod = parameterPositionsByMethod;
     }
 
+    /**
+     * Returns the key identifying a method in a class. The descriptor is part of it to tell overloads apart.
+     */
     static String methodKey(String name, String descriptor) {
         return name + descriptor;
     }
@@ -38,6 +41,7 @@ final class NotNullParameterConstraintClassVisitor extends ClassVisitor {
     @Override
     public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
         MethodVisitor methodVisitor = super.visitMethod(access, name, descriptor, signature, exceptions);
+        // nothing to annotate in this method: let the delegate visit it directly
         Set<Integer> positions = parameterPositionsByMethod.get(methodKey(name, descriptor));
         if (positions == null) {
             return methodVisitor;
@@ -47,7 +51,10 @@ final class NotNullParameterConstraintClassVisitor extends ClassVisitor {
 
             @Override
             public void visitEnd() {
+                // emitted last, once the delegate has visited everything the method already contains
                 for (int position : positions) {
+                    // the returned visitor is for the members of the annotation: we set none, so we only have
+                    // to end its visit
                     AnnotationVisitor annotationVisitor = super.visitParameterAnnotation(position,
                             JAKARTA_NOT_NULL_DESCRIPTOR, true);
                     if (annotationVisitor != null) {
