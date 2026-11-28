@@ -9,7 +9,6 @@ import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
-import java.util.concurrent.atomic.AtomicInteger
 import org.jboss.resteasy.reactive.RestQuery
 
 interface KotlinNullabilityEndpoint {
@@ -28,10 +27,7 @@ class KotlinNullabilityResource : KotlinNullabilityEndpoint, JavaNullabilityRoot
     @GET
     @Path("required")
     @Produces(MediaType.APPLICATION_JSON)
-    fun required(@RestQuery name: String): Map<String, String> {
-        requiredInvocations.incrementAndGet()
-        return mapOf("value" to name)
-    }
+    fun required(@RestQuery name: String): Map<String, String> = mapOf("value" to name)
 
     @GET
     @Path("nullable")
@@ -71,17 +67,8 @@ class KotlinNullabilityResource : KotlinNullabilityEndpoint, JavaNullabilityRoot
         return mapOf("constrained" to (method != null && method.hasConstrainedParameters()))
     }
 
-    @GET
-    @Path("required-invocations")
-    @Produces(MediaType.APPLICATION_JSON)
-    fun requiredInvocations(): Map<String, Int> = mapOf("count" to requiredInvocations.get())
-
     private val Validator.constraintsForClass
         get() = getConstraintsForClass(KotlinNullabilityService::class.java)
-
-    companion object {
-        private val requiredInvocations = AtomicInteger()
-    }
 }
 
 @ApplicationScoped

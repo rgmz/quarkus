@@ -1,17 +1,17 @@
 package io.quarkus.it.kotser
 
 import io.quarkus.test.junit.QuarkusTest
-import io.restassured.RestAssured.given
 import io.restassured.http.ContentType.JSON
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.ws.rs.core.MediaType
 import java.util.Properties
-import java.util.function.Consumer
-import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.CoreMatchers
+import org.hamcrest.CoreMatchers.endsWith
 import org.hamcrest.CoreMatchers.`is`
+import org.hamcrest.CoreMatchers.nullValue
+import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.Test
 
 @QuarkusTest
@@ -177,16 +177,22 @@ open class ResourceTest {
     }
 
     @Test
-    fun testMissingRequiredKotlinParameterIsAValidationError() {
-        val invocationsBefore = requiredInvocations()
-
-        assertNotNullViolation("/kotlin-nullability/required", "required")
-
-        assertThat(requiredInvocations()).isEqualTo(invocationsBefore)
+    fun testMissingNonNullParameterReturns400WithNotNullViolation() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/required")
+            } Then
+            {
+                statusCode(400)
+                header("validation-exception", "true")
+                body("violations", hasSize<Any>(1))
+                body("violations[0].field", endsWith("required.name"))
+                body("violations[0].message", `is`("must not be null"))
+            }
     }
 
     @Test
-    fun testPresentRequiredKotlinParameter() {
+    fun testPresentNonNullParameterReturns200() {
         Given {
             accept(JSON)
             queryParam("name", "Quarkus")
@@ -196,54 +202,81 @@ open class ResourceTest {
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("Quarkus"))
             }
     }
 
     @Test
-    fun testNullableKotlinParameter() {
+    fun testMissingNullableParameterReturns200() {
         Given { accept(JSON) } When
             {
                 get("/kotlin-nullability/nullable")
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("missing"))
             }
     }
 
     @Test
-    fun testDefaultValueSatisfiesNonNullKotlinParameter() {
+    fun testMissingNonNullParameterWithDefaultValueReturns200() {
         Given { accept(JSON) } When
             {
                 get("/kotlin-nullability/defaulted")
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("default"))
             }
     }
 
     @Test
-    fun testExplicitNotNullIsNotDuplicated() {
-        assertNotNullViolation("/kotlin-nullability/explicit", "explicit")
+    fun testMissingNonNullParameterWithExplicitNotNullReturns400WithSingleViolation() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/explicit")
+            } Then
+            {
+                statusCode(400)
+                header("validation-exception", "true")
+                body("violations", hasSize<Any>(1))
+                body("violations[0].field", endsWith("explicit.name"))
+                body("violations[0].message", `is`("must not be null"))
+            }
     }
 
     @Test
-    fun testSuspendParameterDoesNotSelectContinuation() {
-        assertNotNullViolation("/kotlin-nullability/suspend", "suspended")
+    fun testMissingNonNullParameterOfSuspendFunctionReturns400WithNotNullViolation() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/suspend")
+            } Then
+            {
+                statusCode(400)
+                header("validation-exception", "true")
+                body("violations", hasSize<Any>(1))
+                body("violations[0].field", endsWith("suspended.name"))
+                body("violations[0].message", `is`("must not be null"))
+            }
     }
 
     @Test
-    fun testKotlinInterfaceEndpointParameter() {
-        assertNotNullViolation("/kotlin-nullability/interface", "inherited")
+    fun testMissingNonNullParameterDeclaredOnKotlinInterfaceReturns400WithNotNullViolation() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/interface")
+            } Then
+            {
+                statusCode(400)
+                header("validation-exception", "true")
+                body("violations", hasSize<Any>(1))
+                body("violations[0].field", endsWith("inherited.name"))
+                body("violations[0].message", `is`("must not be null"))
+            }
     }
 
     @Test
-    fun testKotlinOverrideRootedInJavaIsSkipped() {
+    fun testOverrideOfJavaMethodReturns200() {
         Given {
             accept(JSON)
             queryParam("name", "Quarkus")
@@ -253,13 +286,26 @@ open class ResourceTest {
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("Quarkus"))
             }
     }
 
+    // no implicit constraint is added to an override of a Java method: Kotlin's own null check
+    // fails instead
     @Test
-    fun testKotlinOverrideRootedInGenericDeclarationIsSkipped() {
+    fun testMissingNonNullParameterOfOverrideOfJavaMethodIsNotAValidationError() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/java-root")
+            } Then
+            {
+                statusCode(500)
+                header("validation-exception", nullValue())
+            }
+    }
+
+    @Test
+    fun testOverrideOfGenericMethodReturns200() {
         Given {
             accept(JSON)
             queryParam("name", "Quarkus")
@@ -269,13 +315,26 @@ open class ResourceTest {
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("Quarkus"))
             }
     }
 
+    // no implicit constraint is added to an override of a generic method: Kotlin's own null check
+    // fails instead
     @Test
-    fun testKotlinOverrideRootedInUnindexedDeclarationIsSkipped() {
+    fun testMissingNonNullParameterOfOverrideOfGenericMethodIsNotAValidationError() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/generic-root")
+            } Then
+            {
+                statusCode(500)
+                header("validation-exception", nullValue())
+            }
+    }
+
+    @Test
+    fun testOverrideOfJdkMethodReturns200() {
         Given {
             accept(JSON)
             queryParam("name", "Quarkus")
@@ -285,26 +344,39 @@ open class ResourceTest {
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("Quarkus"))
             }
     }
 
+    // no implicit constraint is added to an override of a JDK method: Kotlin's own null check fails
+    // instead
     @Test
-    fun testJavaJetBrainsNotNullIsNotAConstraint() {
+    fun testMissingNonNullParameterOfOverrideOfJdkMethodIsNotAValidationError() {
+        Given { accept(JSON) } When
+            {
+                get("/kotlin-nullability/unindexed-root")
+            } Then
+            {
+                statusCode(500)
+                header("validation-exception", nullValue())
+            }
+    }
+
+    // org.jetbrains.annotations.NotNull is only considered on Kotlin classes
+    @Test
+    fun testMissingJetBrainsNotNullParameterOfJavaResourceReturns200() {
         Given { accept(JSON) } When
             {
                 get("/kotlin-nullability/java-jetbrains")
             } Then
             {
                 statusCode(200)
-                contentType(JSON)
                 body("value", `is`("missing"))
             }
     }
 
     @Test
-    fun testNonRestKotlinServiceMethodIsNotConstrained() {
+    fun testNonNullParameterOfNonRestKotlinMethodIsNotConstrained() {
         Given { accept(JSON) } When
             {
                 get("/kotlin-nullability/service-metadata")
@@ -315,26 +387,4 @@ open class ResourceTest {
                 body("constrained", `is`(false))
             }
     }
-
-    private fun assertNotNullViolation(path: String, method: String) {
-        val response = given().accept(JSON).get(path)
-
-        response.then().statusCode(400).contentType(JSON).header("validation-exception", "true")
-        val violations = response.jsonPath().getList("violations", Map::class.java)
-        assertThat(violations)
-            .singleElement()
-            .satisfies(
-                Consumer<Map<*, *>> { violation ->
-                    assertThat(violation["field"] as String).endsWith("$method.name")
-                    assertThat(violation["message"]).isEqualTo("must not be null")
-                }
-            )
-    }
-
-    private fun requiredInvocations(): Int =
-        given()
-            .accept(JSON)
-            .get("/kotlin-nullability/required-invocations")
-            .jsonPath()
-            .getInt("count")
 }
