@@ -421,11 +421,11 @@ class HibernateValidatorProcessor {
     void transformKotlinRestNotNullParameters(KotlinRestNotNullParametersBuildItem kotlinRestNotNullParameters,
             BuildProducer<BytecodeTransformerBuildItem> transformers) {
         Map<DotName, Map<String, Set<Integer>>> methodsByClass = new HashMap<>();
-        for (KotlinRestNotNullParametersBuildItem.NotNullParameters declaration : kotlinRestNotNullParameters.methods()) {
-            MethodInfo method = declaration.method();
+        for (KotlinRestNotNullParametersBuildItem.NotNullParameters parameters : kotlinRestNotNullParameters.parameters()) {
+            MethodInfo method = parameters.method();
             methodsByClass.computeIfAbsent(method.declaringClass().name(), ignored -> new HashMap<>())
                     .put(KotlinNotNullConstraintClassVisitor.methodKey(method.name(), method.descriptor()),
-                            declaration.positions());
+                            parameters.positions());
         }
 
         for (Map.Entry<DotName, Map<String, Set<Integer>>> entry : methodsByClass.entrySet()) {
@@ -637,10 +637,10 @@ class HibernateValidatorProcessor {
             }
         }
 
-        if (!kotlinRestNotNullParameters.methods().isEmpty()) {
+        if (!kotlinRestNotNullParameters.parameters().isEmpty()) {
             detectedBuiltinConstraints.add(KotlinRestNotNullParameterDiscovery.JAKARTA_NOT_NULL.toString());
-            for (KotlinRestNotNullParametersBuildItem.NotNullParameters declaration : kotlinRestNotNullParameters.methods()) {
-                MethodInfo method = declaration.method();
+            for (KotlinRestNotNullParametersBuildItem.NotNullParameters parameters : kotlinRestNotNullParameters.parameters()) {
+                MethodInfo method = parameters.method();
                 contributeClass(classNamesToBeValidated, indexView, method.declaringClass());
                 contributeMethodsWithInheritedValidation(methodsWithInheritedValidation, indexView, method);
             }
