@@ -13,7 +13,7 @@ import io.quarkus.deployment.util.AsmUtil;
  * Adds a {@code jakarta.validation.constraints.NotNull} annotation to the given parameters, which are expected not to
  * have one already.
  */
-final class KotlinNotNullConstraintTransformer extends ClassVisitor {
+final class KotlinNotNullConstraintClassVisitor extends ClassVisitor {
 
     static final String JAKARTA_NOT_NULL_DESCRIPTOR = "Ljakarta/validation/constraints/NotNull;";
 
@@ -22,7 +22,7 @@ final class KotlinNotNullConstraintTransformer extends ClassVisitor {
     /**
      * @param parameterPositionsByMethod the positions of the parameters to annotate, by {@link #methodKey(String, String)}
      */
-    KotlinNotNullConstraintTransformer(ClassVisitor classVisitor, Map<String, Set<Integer>> parameterPositionsByMethod) {
+    KotlinNotNullConstraintClassVisitor(ClassVisitor classVisitor, Map<String, Set<Integer>> parameterPositionsByMethod) {
         super(AsmUtil.ASM_API_VERSION, classVisitor);
         this.parameterPositionsByMethod = parameterPositionsByMethod;
     }

@@ -424,7 +424,7 @@ class HibernateValidatorProcessor {
         for (KotlinRestNotNullParametersBuildItem.Method declaration : kotlinRestNotNullParameters.methods()) {
             MethodInfo method = declaration.method();
             methodsByClass.computeIfAbsent(method.declaringClass().name(), ignored -> new HashMap<>())
-                    .put(KotlinNotNullConstraintTransformer.methodKey(method.name(), method.descriptor()),
+                    .put(KotlinNotNullConstraintClassVisitor.methodKey(method.name(), method.descriptor()),
                             declaration.parameterPositions());
         }
 
@@ -434,7 +434,7 @@ class HibernateValidatorProcessor {
                     .setClassToTransform(entry.getKey().toString())
                     .setCacheable(true)
                     .setVisitorFunction(
-                            (className, classVisitor) -> new KotlinNotNullConstraintTransformer(classVisitor, methods))
+                            (className, classVisitor) -> new KotlinNotNullConstraintClassVisitor(classVisitor, methods))
                     .build());
         }
     }

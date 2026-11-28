@@ -19,7 +19,7 @@ import org.objectweb.asm.Type;
 
 import io.quarkus.deployment.util.AsmUtil;
 
-class KotlinNotNullConstraintTransformerTest {
+class KotlinNotNullConstraintClassVisitorTest {
 
     private static final String JETBRAINS_NOT_NULL_DESCRIPTOR = "Lorg/jetbrains/annotations/NotNull;";
     private static final String STRING_METHOD_DESCRIPTOR = "(Ljava/lang/String;Ljava/lang/String;)V";
@@ -41,7 +41,7 @@ class KotlinNotNullConstraintTransformerTest {
         assertThat(annotations.get(method("endpoint", STRING_METHOD_DESCRIPTOR)).get(1))
                 .containsExactlyInAnyOrder(
                         new ParameterAnnotation(JETBRAINS_NOT_NULL_DESCRIPTOR, false),
-                        new ParameterAnnotation(KotlinNotNullConstraintTransformer.JAKARTA_NOT_NULL_DESCRIPTOR, true));
+                        new ParameterAnnotation(KotlinNotNullConstraintClassVisitor.JAKARTA_NOT_NULL_DESCRIPTOR, true));
         assertThat(annotations.get(method("endpoint", INTEGER_METHOD_DESCRIPTOR)).get(0))
                 .containsExactly(new ParameterAnnotation(JETBRAINS_NOT_NULL_DESCRIPTOR, false));
         assertThat(annotations.get(method("untouched", OBJECT_METHOD_DESCRIPTOR)).get(0))
@@ -49,7 +49,7 @@ class KotlinNotNullConstraintTransformerTest {
         assertThat(annotations.get(method("suspendEndpoint", SUSPEND_METHOD_DESCRIPTOR)).get(0))
                 .containsExactlyInAnyOrder(
                         new ParameterAnnotation(JETBRAINS_NOT_NULL_DESCRIPTOR, false),
-                        new ParameterAnnotation(KotlinNotNullConstraintTransformer.JAKARTA_NOT_NULL_DESCRIPTOR, true));
+                        new ParameterAnnotation(KotlinNotNullConstraintClassVisitor.JAKARTA_NOT_NULL_DESCRIPTOR, true));
         assertThat(annotations.get(method("suspendEndpoint", SUSPEND_METHOD_DESCRIPTOR))).doesNotContainKey(1);
     }
 
@@ -61,14 +61,14 @@ class KotlinNotNullConstraintTransformerTest {
     }
 
     private static String method(String name, String descriptor) {
-        return KotlinNotNullConstraintTransformer.methodKey(name, descriptor);
+        return KotlinNotNullConstraintClassVisitor.methodKey(name, descriptor);
     }
 
     private static byte[] transform(byte[] bytes,
             Map<String, Set<Integer>> selectedParameters) {
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, 0);
-        reader.accept(new KotlinNotNullConstraintTransformer(writer, selectedParameters), 0);
+        reader.accept(new KotlinNotNullConstraintClassVisitor(writer, selectedParameters), 0);
         return writer.toByteArray();
     }
 
