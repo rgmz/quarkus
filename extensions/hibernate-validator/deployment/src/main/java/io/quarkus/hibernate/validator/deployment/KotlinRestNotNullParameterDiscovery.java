@@ -26,6 +26,9 @@ import org.jboss.logging.Logger;
  * Jakarta Validation does not allow a method overriding another method to alter the parameter constraints, nor
  * methods declared in parallel types of a hierarchy to be constrained. A parameter is consequently only selected
  * on the root declaration of a method, provided this root declaration is itself a Kotlin REST method.
+ * <p>
+ * The <em>root declaration</em> of a method is the topmost method it overrides: a method declared by a supertype that
+ * does not override another method itself. A method that overrides nothing is its own root declaration.
  */
 final class KotlinRestNotNullParameterDiscovery {
 
@@ -66,15 +69,15 @@ final class KotlinRestNotNullParameterDiscovery {
     List<KotlinRestNotNullParametersBuildItem.NotNullParameters> discover() {
         Map<MethodKey, Candidate> candidates = findCandidates();
 
-        // Step 1: assign the parameters of each candidate to its root declaration.
+        // Step 1: for each candidate, find the method to constrain.
         Map<MethodKey, Set<Integer>> selected = new LinkedHashMap<>();
-        // Parameters of root declarations that step 1 could not fully resolve.
+        // Parameters that must not be constrained, because a hierarchy could not be resolved.
         Map<MethodKey, Set<Integer>> unresolved = new HashMap<>();
         for (Candidate candidate : candidates.values()) {
             Map<MethodKey, MethodInfo> roots = new HashMap<>();
             if (!collectRootDeclarations(candidate.method(), roots)) {
                 // A supertype is unknown, so the method may override a declaration we cannot see.
-                // Skip the method and mark the roots found so far as unresolved.
+                // Skip the method and mark the overridden methods found so far as unresolved.
                 LOG.debugf("Not adding an implicit @NotNull constraint to the parameters of %s#%s"
                         + " as the hierarchy of the declaring class could not be resolved",
                         candidate.method().declaringClass().name(), candidate.method().name());
@@ -84,8 +87,8 @@ final class KotlinRestNotNullParameterDiscovery {
                 continue;
             }
 
-            // Pick the method to constrain: the candidate itself, or its only root declaration.
-            // Skip the candidate if it has several root declarations.
+            // Pick the method to constrain: the candidate itself, or the topmost method it overrides.
+            // Skip the candidate if there are several topmost methods.
             MethodKey declaration;
             if (roots.isEmpty()) {
                 declaration = new MethodKey(candidate.method());
@@ -95,7 +98,7 @@ final class KotlinRestNotNullParameterDiscovery {
                 continue;
             }
 
-            // Skip the candidate if its root declaration is not a Kotlin REST method.
+            // Skip the candidate if the method it overrides is not a Kotlin REST method.
             Candidate declarationCandidate = candidates.get(declaration);
             if (declarationCandidate == null) {
                 continue;
@@ -223,7 +226,7 @@ final class KotlinRestNotNullParameterDiscovery {
                 continue;
             }
 
-            // Declared here. It is a root, unless it overrides another method.
+            // Declared here. Keep it, unless it overrides another method itself.
             for (MethodInfo matchingMethod : matchingMethods) {
                 Map<MethodKey, MethodInfo> ancestorRoots = new HashMap<>();
                 resolved &= collectRootDeclarations(matchingMethod, ancestorRoots);
