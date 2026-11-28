@@ -66,15 +66,15 @@ final class KotlinRestNotNullParameterDiscovery {
     List<KotlinRestNotNullParametersBuildItem.NotNullParameters> discover() {
         Map<MethodKey, Candidate> candidates = findCandidates();
 
-        // Step 1: assign the parameters of each candidate to the root declaration that must carry the constraints.
+        // Step 1: assign the parameters of each candidate to its root declaration.
         Map<MethodKey, Set<Integer>> selected = new LinkedHashMap<>();
-        // the parameters of the root declarations found for the candidates whose hierarchy could not be resolved
+        // Parameters of root declarations that step 1 could not fully resolve.
         Map<MethodKey, Set<Integer>> unresolved = new HashMap<>();
         for (Candidate candidate : candidates.values()) {
             Map<MethodKey, MethodInfo> roots = new HashMap<>();
             if (!collectRootDeclarations(candidate.method(), roots)) {
-                // we cannot tell if the method overrides a declaration of a supertype we know nothing about,
-                // in which case adding a constraint would be illegal: ignore the method and the roots we found for it
+                // A supertype is unknown, so the method may override a declaration we cannot see.
+                // Skip the method and mark the roots found so far as unresolved.
                 LOG.debugf("Not adding an implicit @NotNull constraint to the parameters of %s#%s"
                         + " as the hierarchy of the declaring class could not be resolved",
                         candidate.method().declaringClass().name(), candidate.method().name());
@@ -84,8 +84,8 @@ final class KotlinRestNotNullParameterDiscovery {
                 continue;
             }
 
-            // the constraints go on the candidate itself if it overrides nothing, or on its only root declaration;
-            // if it has several root declarations, none of them can be constrained
+            // Pick the method to constrain: the candidate itself, or its only root declaration.
+            // Skip the candidate if it has several root declarations.
             MethodKey declaration;
             if (roots.isEmpty()) {
                 declaration = new MethodKey(candidate.method());
@@ -95,23 +95,23 @@ final class KotlinRestNotNullParameterDiscovery {
                 continue;
             }
 
-            // the root declaration must be a candidate too, as we only constrain Kotlin REST methods
+            // Skip the candidate if its root declaration is not a Kotlin REST method.
             Candidate declarationCandidate = candidates.get(declaration);
             if (declarationCandidate == null) {
                 continue;
             }
-            // only keep the parameters that are non-null in both the candidate and its root declaration
+            // Keep the parameters that are non-null in both methods.
             Set<Integer> positions = new TreeSet<>(candidate.positions());
             positions.retainAll(declarationCandidate.positions());
             selected.computeIfAbsent(declaration, ignored -> new TreeSet<>()).addAll(positions);
         }
 
-        // Step 2: drop the parameters and the methods that cannot be constrained safely.
+        // Step 2: remove what is not safe to constrain.
         List<KotlinRestNotNullParametersBuildItem.NotNullParameters> parameters = new ArrayList<>();
         for (Map.Entry<MethodKey, Set<Integer>> entry : selected.entrySet()) {
             MethodInfo method = candidates.get(entry.getKey()).method();
             Set<Integer> positions = entry.getValue();
-            // an ignored candidate also overrides this root declaration, so constraining it could be illegal
+            // Remove the positions marked as unresolved in step 1.
             positions.removeAll(unresolved.getOrDefault(entry.getKey(), Set.of()));
             if (positions.isEmpty() || hasParallelDeclaration(method)) {
                 continue;
@@ -130,14 +130,15 @@ final class KotlinRestNotNullParameterDiscovery {
     private Map<MethodKey, Candidate> findCandidates() {
         Map<MethodKey, Candidate> candidates = new LinkedHashMap<>();
         for (AnnotationInstance annotation : index.getAnnotations(JETBRAINS_NOT_NULL)) {
-            // the annotation is also used on fields, methods (return type) and so on
+            // Skip annotations that are not on a parameter.
             if (annotation.target().kind() != AnnotationTarget.Kind.METHOD_PARAMETER) {
                 continue;
             }
 
             MethodInfo method = annotation.target().asMethodParameter().method();
             int position = annotation.target().asMethodParameter().position();
-            // Java code may use the JetBrains annotation too, hence the check on the Kotlin metadata
+            // Keep only unconstrained parameters of Kotlin REST methods.
+            // Skip the Continuation parameter of suspend functions.
             if (!method.declaringClass().hasDeclaredAnnotation(KOTLIN_METADATA)
                     || !hasDeclaredAnnotation(method, restMethodAnnotations)
                     || isKotlinContinuationParameter(method, position)
@@ -208,21 +209,21 @@ final class KotlinRestNotNullParameterDiscovery {
             if (!visited.add(superTypeName)) {
                 continue;
             }
-            // keep walking the other supertypes so that the roots we can find are still reported
             ClassInfo superType = hierarchyIndex.getClassByName(superTypeName);
             if (superType == null) {
+                // Supertype not found. Report it and continue with the others.
                 resolved = false;
                 continue;
             }
 
-            // the supertype does not declare the method: look for it further up
+            // Not declared here. Search further up.
             List<MethodInfo> matchingMethods = declaredMethods(superType, method);
             if (matchingMethods.isEmpty()) {
                 resolved &= collectRootDeclarations(superType, method, visited, roots);
                 continue;
             }
 
-            // the supertype declares the method: this declaration is a root unless it overrides another method itself
+            // Declared here. It is a root, unless it overrides another method.
             for (MethodInfo matchingMethod : matchingMethods) {
                 Map<MethodKey, MethodInfo> ancestorRoots = new HashMap<>();
                 resolved &= collectRootDeclarations(matchingMethod, ancestorRoots);
@@ -265,16 +266,16 @@ final class KotlinRestNotNullParameterDiscovery {
         for (int i = 0; i < method.parametersCount(); i++) {
             Type superParameterType = superMethod.parameterType(i);
             Type parameterType = method.parameterType(i);
-            // compare the element types of arrays, e.g. T[] is overridden by String[]
+            // Unwrap arrays to compare their element types.
             while (superParameterType.kind() == Type.Kind.ARRAY && parameterType.kind() == Type.Kind.ARRAY) {
                 superParameterType = superParameterType.asArrayType().constituent();
                 parameterType = parameterType.asArrayType().constituent();
             }
-            // the name of a type is the name of its erasure
+            // Type.name() is the erasure. Same erasure means a match.
             if (superParameterType.name().equals(parameterType.name())) {
                 continue;
             }
-            // a type variable can be bound to any reference type, but never to a primitive type
+            // Otherwise, only a type variable matches, and never a primitive type.
             if (!isTypeVariable(superParameterType) || parameterType.kind() == Type.Kind.PRIMITIVE) {
                 return false;
             }
@@ -329,7 +330,7 @@ final class KotlinRestNotNullParameterDiscovery {
     private boolean hasParallelDeclaration(MethodInfo selected) {
         ClassInfo selectedClass = selected.declaringClass();
         for (ClassInfo candidateClass : index.getKnownClasses()) {
-            // a subtype or a supertype of the declaring class is not a parallel type
+            // Skip the declaring class, its subtypes and its supertypes.
             if (candidateClass.name().equals(selectedClass.name())
                     || isInHierarchy(candidateClass, selectedClass.name())
                     || isInHierarchy(selectedClass, candidateClass.name())) {
@@ -373,7 +374,7 @@ final class KotlinRestNotNullParameterDiscovery {
             return false;
         }
         for (DotName superTypeName : directSuperTypes(classInfo)) {
-            // compare the name first: the ancestor is found even if it is not part of the index
+            // Compare names first. The ancestor may not be in the index.
             if (superTypeName.equals(ancestor)) {
                 return true;
             }

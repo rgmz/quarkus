@@ -406,13 +406,13 @@ class HibernateValidatorProcessor {
             BeanArchiveIndexBuildItem beanArchiveIndexBuildItem,
             CombinedIndexBuildItem combinedIndexBuildItem,
             List<AdditionalJaxRsResourceMethodAnnotationsBuildItem> additionalJaxRsResourceMethodAnnotations) {
+        // Index used to find the Kotlin REST methods.
         IndexView indexView = CompositeIndex.create(beanArchiveIndexBuildItem.getIndex(), combinedIndexBuildItem.getIndex());
-        // the supertypes of a class are not necessarily part of the index (e.g. JDK types or non-indexed dependencies)
-        // so we need the computing index to be able to walk the whole hierarchy of a method
+        // Index used to resolve supertypes. It also loads classes that are not indexed, such as JDK types.
         IndexView hierarchyIndexView = CompositeIndex.create(beanArchiveIndexBuildItem.getIndex(),
                 combinedIndexBuildItem.getComputingIndex());
 
-        // other extensions may contribute their own REST method annotations
+        // Collect the REST method annotations, including those from other extensions.
         Set<DotName> jaxRsMethodAnnotations = new HashSet<>(ResteasyDotNames.JAXRS_METHOD_ANNOTATIONS);
         additionalJaxRsResourceMethodAnnotations
                 .forEach(item -> jaxRsMethodAnnotations.addAll(item.getAnnotationClasses()));
@@ -428,7 +428,7 @@ class HibernateValidatorProcessor {
     @BuildStep
     void transformKotlinRestNotNullParameters(KotlinRestNotNullParametersBuildItem kotlinRestNotNullParameters,
             BuildProducer<BytecodeTransformerBuildItem> transformers) {
-        // a class is transformed once, whatever the number of its methods to annotate
+        // Group the methods by declaring class. Each class gets one transformer.
         Map<DotName, Map<String, Set<Integer>>> methodsByClass = new HashMap<>();
         for (KotlinRestNotNullParametersBuildItem.NotNullParameters parameters : kotlinRestNotNullParameters.parameters()) {
             MethodInfo method = parameters.method();
@@ -646,8 +646,7 @@ class HibernateValidatorProcessor {
             }
         }
 
-        // the implicit @NotNull constraints of Kotlin REST methods are written to the bytecode, which the index
-        // does not see, so the constraint and the constrained methods have to be registered explicitly
+        // Register the implicit @NotNull constraints. The index scan above cannot see them.
         if (!kotlinRestNotNullParameters.parameters().isEmpty()) {
             detectedBuiltinConstraints.add(KotlinRestNotNullParameterDiscovery.JAKARTA_NOT_NULL.toString());
             for (KotlinRestNotNullParametersBuildItem.NotNullParameters parameters : kotlinRestNotNullParameters.parameters()) {

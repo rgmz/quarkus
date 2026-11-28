@@ -41,9 +41,9 @@ final class NotNullParameterConstraintClassVisitor extends ClassVisitor {
     @Override
     public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
         MethodVisitor methodVisitor = super.visitMethod(access, name, descriptor, signature, exceptions);
-        // nothing to annotate in this method: let the delegate visit it directly
         Set<Integer> positions = parameterPositionsByMethod.get(methodKey(name, descriptor));
         if (positions == null) {
+            // No parameter to annotate in this method.
             return methodVisitor;
         }
 
@@ -51,10 +51,9 @@ final class NotNullParameterConstraintClassVisitor extends ClassVisitor {
 
             @Override
             public void visitEnd() {
-                // emitted last, once the delegate has visited everything the method already contains
+                // Emit one annotation per selected parameter.
                 for (int position : positions) {
-                    // the returned visitor is for the members of the annotation: we set none, so we only have
-                    // to end its visit
+                    // @NotNull needs no members, so end the annotation at once.
                     AnnotationVisitor annotationVisitor = super.visitParameterAnnotation(position,
                             JAKARTA_NOT_NULL_DESCRIPTOR, true);
                     if (annotationVisitor != null) {
