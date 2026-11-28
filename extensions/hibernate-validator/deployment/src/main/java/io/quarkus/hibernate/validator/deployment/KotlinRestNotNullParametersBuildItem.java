@@ -3,7 +3,7 @@ package io.quarkus.hibernate.validator.deployment;
 import java.util.List;
 import java.util.Set;
 
-import org.jboss.jandex.DotName;
+import org.jboss.jandex.MethodInfo;
 
 import io.quarkus.builder.item.SimpleBuildItem;
 
@@ -19,7 +19,7 @@ final class KotlinRestNotNullParametersBuildItem extends SimpleBuildItem {
         return methods;
     }
 
-    record Method(DotName declaringClass, String name, String descriptor, Set<Integer> parameterPositions) {
+    record Method(MethodInfo method, Set<Integer> parameterPositions) {
 
         Method {
             parameterPositions = Set.copyOf(parameterPositions);
