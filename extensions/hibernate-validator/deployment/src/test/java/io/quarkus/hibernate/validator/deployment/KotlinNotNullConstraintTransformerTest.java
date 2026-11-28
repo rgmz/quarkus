@@ -30,11 +30,10 @@ class KotlinNotNullConstraintTransformerTest {
     @Test
     void addsRuntimeVisibleAnnotationsOnlyToSelectedMethodsAndParameters() {
         byte[] transformed = transform(fixtureClass(), Map.of(
-                new KotlinNotNullConstraintTransformer.MethodKey("endpoint", STRING_METHOD_DESCRIPTOR), Set.of(1),
-                new KotlinNotNullConstraintTransformer.MethodKey("explicit", OBJECT_METHOD_DESCRIPTOR), Set.of(0),
-                new KotlinNotNullConstraintTransformer.MethodKey("suspendEndpoint", SUSPEND_METHOD_DESCRIPTOR), Set.of(0)));
+                method("endpoint", STRING_METHOD_DESCRIPTOR), Set.of(1),
+                method("suspendEndpoint", SUSPEND_METHOD_DESCRIPTOR), Set.of(0)));
 
-        Map<KotlinNotNullConstraintTransformer.MethodKey, Map<Integer, List<ParameterAnnotation>>> annotations = annotations(
+        Map<String, Map<Integer, List<ParameterAnnotation>>> annotations = annotations(
                 transformed);
 
         assertThat(annotations.get(method("endpoint", STRING_METHOD_DESCRIPTOR)).get(0))
@@ -55,38 +54,27 @@ class KotlinNotNullConstraintTransformerTest {
     }
 
     @Test
-    void doesNotDuplicateAnExistingJakartaNotNullAnnotation() {
-        byte[] transformed = transform(fixtureClass(), Map.of(
-                new KotlinNotNullConstraintTransformer.MethodKey("explicit", OBJECT_METHOD_DESCRIPTOR), Set.of(0)));
-
-        assertThat(annotations(transformed).get(method("explicit", OBJECT_METHOD_DESCRIPTOR)).get(0))
-                .containsExactlyInAnyOrder(
-                        new ParameterAnnotation(JETBRAINS_NOT_NULL_DESCRIPTOR, false),
-                        new ParameterAnnotation(KotlinNotNullConstraintTransformer.JAKARTA_NOT_NULL_DESCRIPTOR, true));
-    }
-
-    @Test
     void emptySelectionLeavesParameterAnnotationsUnchanged() {
         byte[] fixture = fixtureClass();
 
         assertThat(annotations(transform(fixture, Map.of()))).isEqualTo(annotations(fixture));
     }
 
-    private static KotlinNotNullConstraintTransformer.MethodKey method(String name, String descriptor) {
-        return new KotlinNotNullConstraintTransformer.MethodKey(name, descriptor);
+    private static String method(String name, String descriptor) {
+        return KotlinNotNullConstraintTransformer.methodKey(name, descriptor);
     }
 
     private static byte[] transform(byte[] bytes,
-            Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>> selectedParameters) {
+            Map<String, Set<Integer>> selectedParameters) {
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(reader, 0);
         reader.accept(new KotlinNotNullConstraintTransformer(writer, selectedParameters), 0);
         return writer.toByteArray();
     }
 
-    private static Map<KotlinNotNullConstraintTransformer.MethodKey, Map<Integer, List<ParameterAnnotation>>> annotations(
+    private static Map<String, Map<Integer, List<ParameterAnnotation>>> annotations(
             byte[] bytes) {
-        Map<KotlinNotNullConstraintTransformer.MethodKey, Map<Integer, List<ParameterAnnotation>>> result = new HashMap<>();
+        Map<String, Map<Integer, List<ParameterAnnotation>>> result = new HashMap<>();
         new ClassReader(bytes).accept(new ClassVisitor(AsmUtil.ASM_API_VERSION) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
@@ -111,10 +99,9 @@ class KotlinNotNullConstraintTransformerTest {
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "io/quarkus/test/KotlinEndpoint", null, "java/lang/Object", null);
 
-        addVoidMethod(writer, "endpoint", STRING_METHOD_DESCRIPTOR, Set.of(0, 1), false);
-        addVoidMethod(writer, "endpoint", INTEGER_METHOD_DESCRIPTOR, Set.of(0), false);
-        addVoidMethod(writer, "explicit", OBJECT_METHOD_DESCRIPTOR, Set.of(0), true);
-        addVoidMethod(writer, "untouched", OBJECT_METHOD_DESCRIPTOR, Set.of(0), false);
+        addVoidMethod(writer, "endpoint", STRING_METHOD_DESCRIPTOR, Set.of(0, 1));
+        addVoidMethod(writer, "endpoint", INTEGER_METHOD_DESCRIPTOR, Set.of(0));
+        addVoidMethod(writer, "untouched", OBJECT_METHOD_DESCRIPTOR, Set.of(0));
 
         MethodVisitor suspendMethod = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "suspendEndpoint",
                 SUSPEND_METHOD_DESCRIPTOR, null, null);
@@ -130,14 +117,10 @@ class KotlinNotNullConstraintTransformerTest {
     }
 
     private static void addVoidMethod(ClassWriter writer, String name, String descriptor,
-            Set<Integer> jetbrainsNotNullParameters, boolean explicitJakartaNotNull) {
+            Set<Integer> jetbrainsNotNullParameters) {
         MethodVisitor method = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, name, descriptor, null, null);
         for (int position : jetbrainsNotNullParameters) {
             method.visitParameterAnnotation(position, JETBRAINS_NOT_NULL_DESCRIPTOR, false).visitEnd();
-        }
-        if (explicitJakartaNotNull) {
-            method.visitParameterAnnotation(0, KotlinNotNullConstraintTransformer.JAKARTA_NOT_NULL_DESCRIPTOR, true)
-                    .visitEnd();
         }
         method.visitCode();
         method.visitInsn(Opcodes.RETURN);

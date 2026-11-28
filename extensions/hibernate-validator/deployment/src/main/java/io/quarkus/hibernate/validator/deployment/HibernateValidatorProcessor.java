@@ -420,17 +420,16 @@ class HibernateValidatorProcessor {
     @BuildStep
     void transformKotlinRestNotNullParameters(KotlinRestNotNullParametersBuildItem kotlinRestNotNullParameters,
             BuildProducer<BytecodeTransformerBuildItem> transformers) {
-        Map<DotName, Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>>> methodsByClass = new HashMap<>();
+        Map<DotName, Map<String, Set<Integer>>> methodsByClass = new HashMap<>();
         for (KotlinRestNotNullParametersBuildItem.Method declaration : kotlinRestNotNullParameters.methods()) {
             MethodInfo method = declaration.method();
             methodsByClass.computeIfAbsent(method.declaringClass().name(), ignored -> new HashMap<>())
-                    .put(new KotlinNotNullConstraintTransformer.MethodKey(method.name(), method.descriptor()),
+                    .put(KotlinNotNullConstraintTransformer.methodKey(method.name(), method.descriptor()),
                             declaration.parameterPositions());
         }
 
-        for (Map.Entry<DotName, Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>>> entry : methodsByClass
-                .entrySet()) {
-            Map<KotlinNotNullConstraintTransformer.MethodKey, Set<Integer>> methods = Map.copyOf(entry.getValue());
+        for (Map.Entry<DotName, Map<String, Set<Integer>>> entry : methodsByClass.entrySet()) {
+            Map<String, Set<Integer>> methods = entry.getValue();
             transformers.produce(new BytecodeTransformerBuildItem.Builder()
                     .setClassToTransform(entry.getKey().toString())
                     .setCacheable(true)
