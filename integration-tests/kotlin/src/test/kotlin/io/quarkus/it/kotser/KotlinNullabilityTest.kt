@@ -181,7 +181,7 @@ open class KotlinNullabilityTest {
             queryParam("name", "Quarkus")
         } When
             {
-                get("/kotlin-nullability/unindexed-root")
+                get("/kotlin-nullability/jdk-root")
             } Then
             {
                 statusCode(200)
@@ -195,7 +195,7 @@ open class KotlinNullabilityTest {
     fun testMissingNonNullParameterOfOverrideOfJdkMethodIsNotAValidationError() {
         Given { accept(JSON) } When
             {
-                get("/kotlin-nullability/unindexed-root")
+                get("/kotlin-nullability/jdk-root")
             } Then
             {
                 statusCode(500)
