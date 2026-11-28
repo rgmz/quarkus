@@ -10,9 +10,9 @@ import org.objectweb.asm.MethodVisitor;
 import io.quarkus.deployment.util.AsmUtil;
 
 /**
- * Adds a {@code jakarta.validation.constraints.NotNull} annotation to the given parameters by emitting an additional
- * parameter annotation to the delegate visitor at the end of each selected method, so that it ends up in the written
- * class.
+ * Emits a {@code jakarta.validation.constraints.NotNull} parameter annotation to the delegate visitor for each of the
+ * given parameters, at the end of the visit of their method. The class itself is only changed if the delegate chain
+ * ends in a writer that records the emitted annotation.
  * <p>
  * This visitor does not check whether a parameter is already annotated. To avoid a duplicate annotation, the caller
  * must only pass parameters that do not have it, as {@link KotlinRestNotNullParameterDiscovery} does.
