@@ -245,9 +245,10 @@ You can also use Jakarta REST `@DefaultValue` to supply a non-null value before 
 This implicit behavior is deliberately limited to REST input parameters.
 Constraints on DTOs, constructors, fields, getters, service methods, and REST return values still require explicit Jakarta Validation annotations.
 
-For inherited endpoint methods, Quarkus adds the implicit constraint only to the highest eligible Kotlin REST declaration.
-It skips hierarchies rooted in an ineligible declaration, such as a Java or non-REST method, and ambiguous parallel hierarchies.
-If validation is required in such a hierarchy, declare the Jakarta constraint on the legal root declaration.
+For inherited endpoint methods, Quarkus adds the implicit constraint only to the base method of the hierarchy, if it is a Kotlin REST method.
+The base method is the method that the others override and that overrides nothing itself.
+It skips hierarchies whose base method is not eligible, such as a Java or non-REST method, and ambiguous parallel hierarchies.
+If validation is required in such a hierarchy, declare the Jakarta constraint on the base method.
 
 == Service method validation
 

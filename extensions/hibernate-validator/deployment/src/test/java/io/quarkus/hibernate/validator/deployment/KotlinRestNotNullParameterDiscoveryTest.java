@@ -54,7 +54,7 @@ class KotlinRestNotNullParameterDiscoveryTest {
     }
 
     @Test
-    void selectsOnlyTheRootDeclarationOfOverriddenMethod() throws IOException {
+    void selectsOnlyTheBaseMethodOfOverridingMethods() throws IOException {
         assertThat(discover(KotlinRestInterface.class, KotlinRestInterfaceResource.class, KotlinRestInterfaceSubResource.class))
                 .containsExactly(entry("KotlinRestInterface#inherited", Set.of(0)));
     }

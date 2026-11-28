@@ -24,7 +24,7 @@ final class KotlinRestNotNullParametersBuildItem extends SimpleBuildItem {
     }
 
     /**
-     * A method and the positions of its parameters to constrain. Positions start at 0.
+     * A method and the positions of its parameters to annotate. Positions start at 0.
      */
     record NotNullParameters(MethodInfo method, Set<Integer> positions) {
 

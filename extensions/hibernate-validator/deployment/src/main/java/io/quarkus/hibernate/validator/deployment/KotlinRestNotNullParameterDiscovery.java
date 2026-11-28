@@ -25,10 +25,10 @@ import org.jboss.logging.Logger;
  * <p>
  * Jakarta Validation does not allow a method overriding another method to alter the parameter constraints, nor
  * methods declared in parallel types of a hierarchy to be constrained. A parameter is consequently only selected
- * on the root declaration of a method, provided this root declaration is itself a Kotlin REST method.
+ * on the base method of an override chain, provided this method is itself a Kotlin REST method.
  * <p>
- * The <em>root declaration</em> of a method is the topmost method it overrides: a method declared by a supertype that
- * does not override another method itself. A method that overrides nothing is its own root declaration.
+ * A <em>base method</em> of a method is a method it overrides, declared by a supertype, that does not
+ * override another method itself.
  */
 final class KotlinRestNotNullParameterDiscovery {
 
@@ -61,55 +61,56 @@ final class KotlinRestNotNullParameterDiscovery {
     }
 
     /**
-     * Returns the parameters to constrain, grouped by the method declaring them.
+     * Returns the parameters to annotate, grouped by the method declaring them.
      * <p>
-     * A method is only returned if it is a candidate, is the single root declaration of the candidates overriding it,
+     * A method is only returned if it is a candidate, is the only base method of the candidates overriding it,
      * and has no parallel declaration.
      */
     List<KotlinRestNotNullParametersBuildItem.NotNullParameters> discover() {
         Map<MethodKey, Candidate> candidates = findCandidates();
 
-        // Step 1: for each candidate, find the method to constrain.
+        // Step 1: for each candidate, find the method to annotate.
         Map<MethodKey, Set<Integer>> selected = new LinkedHashMap<>();
-        // Parameters that must not be constrained, because a hierarchy could not be resolved.
+        // Parameters that must not be annotated, because a hierarchy could not be resolved.
         Map<MethodKey, Set<Integer>> unresolved = new HashMap<>();
         for (Candidate candidate : candidates.values()) {
-            Map<MethodKey, MethodInfo> roots = new HashMap<>();
-            if (!collectRootDeclarations(candidate.method(), roots)) {
+            BaseMethods found = findBaseMethods(candidate.method());
+            Set<MethodKey> baseMethods = found.methods();
+            if (!found.resolved()) {
                 // A supertype is unknown, so the method may override a declaration we cannot see.
-                // Skip the method and mark the overridden methods found so far as unresolved.
+                // Skip the method and mark the base methods found so far as unresolved.
                 LOG.debugf("Not adding an implicit @NotNull constraint to the parameters of %s#%s"
                         + " as the hierarchy of the declaring class could not be resolved",
                         candidate.method().declaringClass().name(), candidate.method().name());
-                for (MethodKey root : roots.keySet()) {
-                    unresolved.computeIfAbsent(root, ignored -> new HashSet<>()).addAll(candidate.positions());
+                for (MethodKey baseMethod : baseMethods) {
+                    unresolved.computeIfAbsent(baseMethod, ignored -> new HashSet<>()).addAll(candidate.positions());
                 }
                 continue;
             }
 
-            // Pick the method to constrain: the candidate itself, or the topmost method it overrides.
-            // Skip the candidate if there are several topmost methods.
-            MethodKey declaration;
-            if (roots.isEmpty()) {
-                declaration = new MethodKey(candidate.method());
-            } else if (roots.size() == 1) {
-                declaration = roots.keySet().iterator().next();
+            // Pick the method to annotate: the candidate itself, or its base method.
+            // Skip the candidate if it has several base methods.
+            MethodKey methodToAnnotate;
+            if (baseMethods.isEmpty()) {
+                methodToAnnotate = new MethodKey(candidate.method());
+            } else if (baseMethods.size() == 1) {
+                methodToAnnotate = baseMethods.iterator().next();
             } else {
                 continue;
             }
 
-            // Skip the candidate if the method it overrides is not a Kotlin REST method.
-            Candidate declarationCandidate = candidates.get(declaration);
-            if (declarationCandidate == null) {
+            // Skip the candidate if its base method is not a Kotlin REST method.
+            Candidate candidateToAnnotate = candidates.get(methodToAnnotate);
+            if (candidateToAnnotate == null) {
                 continue;
             }
             // Keep the parameters that are non-null in both methods.
             Set<Integer> positions = new TreeSet<>(candidate.positions());
-            positions.retainAll(declarationCandidate.positions());
-            selected.computeIfAbsent(declaration, ignored -> new TreeSet<>()).addAll(positions);
+            positions.retainAll(candidateToAnnotate.positions());
+            selected.computeIfAbsent(methodToAnnotate, ignored -> new TreeSet<>()).addAll(positions);
         }
 
-        // Step 2: remove what is not safe to constrain.
+        // Step 2: remove what is not safe to annotate.
         List<KotlinRestNotNullParametersBuildItem.NotNullParameters> parameters = new ArrayList<>();
         for (Map.Entry<MethodKey, Set<Integer>> entry : selected.entrySet()) {
             MethodInfo method = candidates.get(entry.getKey()).method();
@@ -125,7 +126,7 @@ final class KotlinRestNotNullParameterDiscovery {
     }
 
     /**
-     * Finds the Kotlin REST methods having non-null parameters that are not explicitly constrained.
+     * Finds the Kotlin REST methods having non-null parameters without a Jakarta {@code @NotNull} annotation.
      * <p>
      * The Kotlin compiler marks a parameter of a non-null reference type with the JetBrains {@code @NotNull}
      * annotation, so the lookup starts from the usages of this annotation.
@@ -140,7 +141,7 @@ final class KotlinRestNotNullParameterDiscovery {
 
             MethodInfo method = annotation.target().asMethodParameter().method();
             int position = annotation.target().asMethodParameter().position();
-            // Keep only unconstrained parameters of Kotlin REST methods.
+            // Keep only parameters of Kotlin REST methods without a Jakarta @NotNull.
             // Skip the Continuation parameter of suspend functions.
             if (!method.declaringClass().hasDeclaredAnnotation(KOTLIN_METADATA)
                     || !hasDeclaredAnnotation(method, restMethodAnnotations)
@@ -167,9 +168,6 @@ final class KotlinRestNotNullParameterDiscovery {
         return false;
     }
 
-    /**
-     * Determines whether the parameter at the given position has the given annotation.
-     */
     private static boolean hasParameterAnnotation(MethodInfo method, int position, DotName annotationName) {
         for (AnnotationInstance annotation : method.annotations(annotationName)) {
             if (annotation.target().kind() == AnnotationTarget.Kind.METHOD_PARAMETER
@@ -190,23 +188,21 @@ final class KotlinRestNotNullParameterDiscovery {
     }
 
     /**
-     * Collects the root declarations of the given method, i.e. the methods it overrides that do not override
+     * Finds the base methods of the given method, i.e. the methods it overrides that do not override
      * another method themselves.
-     *
-     * @return {@code false} if a supertype could not be resolved, in which case the collected roots may be incomplete
      */
-    private boolean collectRootDeclarations(MethodInfo method, Map<MethodKey, MethodInfo> roots) {
-        return collectRootDeclarations(method.declaringClass(), method, new HashSet<>(), roots);
+    private BaseMethods findBaseMethods(MethodInfo method) {
+        return findBaseMethods(method.declaringClass(), method, new HashSet<>());
     }
 
     /**
-     * Walks up the supertypes of {@code declaringClass} to collect the root declarations of {@code method}.
+     * Walks up the supertypes of {@code declaringClass} to find the base methods of {@code method}.
      *
      * @param visited the supertypes already walked, as a type can be reached through several paths
-     * @return {@code false} if a supertype could not be resolved
      */
-    private boolean collectRootDeclarations(ClassInfo declaringClass, MethodInfo method, Set<DotName> visited,
-            Map<MethodKey, MethodInfo> roots) {
+    private BaseMethods findBaseMethods(ClassInfo declaringClass, MethodInfo method,
+            Set<DotName> visited) {
+        Set<MethodKey> baseMethods = new LinkedHashSet<>();
         boolean resolved = true;
         for (DotName superTypeName : directSuperTypes(declaringClass)) {
             if (!visited.add(superTypeName)) {
@@ -222,22 +218,24 @@ final class KotlinRestNotNullParameterDiscovery {
             // Not declared here. Search further up.
             List<MethodInfo> matchingMethods = declaredMethods(superType, method);
             if (matchingMethods.isEmpty()) {
-                resolved &= collectRootDeclarations(superType, method, visited, roots);
+                BaseMethods inherited = findBaseMethods(superType, method, visited);
+                baseMethods.addAll(inherited.methods());
+                resolved &= inherited.resolved();
                 continue;
             }
 
             // Declared here. Keep it, unless it overrides another method itself.
             for (MethodInfo matchingMethod : matchingMethods) {
-                Map<MethodKey, MethodInfo> ancestorRoots = new HashMap<>();
-                resolved &= collectRootDeclarations(matchingMethod, ancestorRoots);
-                if (ancestorRoots.isEmpty()) {
-                    roots.put(new MethodKey(matchingMethod), matchingMethod);
+                BaseMethods ancestors = findBaseMethods(matchingMethod);
+                if (ancestors.methods().isEmpty()) {
+                    baseMethods.add(new MethodKey(matchingMethod));
                 } else {
-                    roots.putAll(ancestorRoots);
+                    baseMethods.addAll(ancestors.methods());
                 }
+                resolved &= ancestors.resolved();
             }
         }
-        return resolved;
+        return new BaseMethods(baseMethods, resolved);
     }
 
     /**
@@ -278,7 +276,8 @@ final class KotlinRestNotNullParameterDiscovery {
             if (superParameterType.name().equals(parameterType.name())) {
                 continue;
             }
-            // Otherwise, only a type variable matches, and never a primitive type.
+            // Otherwise, the super parameter must be a type variable, e.g. f(T) overridden by f(String).
+            // A type variable cannot stand for a primitive type, so f(int) does not override f(T).
             if (!isTypeVariable(superParameterType) || parameterType.kind() == Type.Kind.PRIMITIVE) {
                 return false;
             }
@@ -287,7 +286,13 @@ final class KotlinRestNotNullParameterDiscovery {
     }
 
     /**
-     * Determines whether the type is a type variable, in any of the forms Jandex uses to represent one.
+     * Jandex has three kinds for a type variable such as {@code T}, and all of them count here:
+     * <ul>
+     * <li>{@code TYPE_VARIABLE}: the usual case, with its bounds;</li>
+     * <li>{@code UNRESOLVED_TYPE_VARIABLE}: only the name is known, as the declaration of the variable was not found;</li>
+     * <li>{@code TYPE_VARIABLE_REFERENCE}: a use of the variable inside its own bound, as in
+     * {@code T extends Comparable<T>}.</li>
+     * </ul>
      */
     private static boolean isTypeVariable(Type type) {
         return type.kind() == Type.Kind.TYPE_VARIABLE
@@ -351,7 +356,8 @@ final class KotlinRestNotNullParameterDiscovery {
     }
 
     /**
-     * Determines whether a class of the index has both given types in its hierarchy.
+     * Determines whether a class of the index inherits from both types. Only such a class implements the methods of
+     * both types with a single method.
      */
     private boolean hasCommonSubtype(DotName first, DotName second) {
         for (ClassInfo knownClass : index.getKnownClasses()) {
@@ -390,9 +396,19 @@ final class KotlinRestNotNullParameterDiscovery {
     }
 
     /**
-     * A Kotlin REST method and the positions of its non-null parameters that are not explicitly constrained.
+     * A Kotlin REST method and the positions of its non-null parameters without a Jakarta {@code @NotNull} annotation.
      */
     private record Candidate(MethodInfo method, Set<Integer> positions) {
+    }
+
+    /**
+     * The base methods found for a method.
+     *
+     * @param methods the base methods, empty if the method overrides nothing
+     * @param resolved {@code false} if a supertype could not be resolved, in which case {@code methods} may be
+     *        incomplete
+     */
+    private record BaseMethods(Set<MethodKey> methods, boolean resolved) {
     }
 
     /**
